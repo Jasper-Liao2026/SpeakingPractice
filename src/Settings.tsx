@@ -14,13 +14,16 @@ export function Settings({
   const [secretId, setId] = useState("");
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [status, setStatus] = useState("");
   const { deepseek, soe, settings } = session.data;
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
   async function save(action: string, value = "", id = "") {
-    setBusy(true);
+    const isDeepSeek = ["deepseek", "test", "clearKey"].includes(action);
+    const setPending = isDeepSeek ? setChecking : setBusy;
+    setPending(true);
     setStatus("");
     try {
       await session.configure(action, value, id);
@@ -29,12 +32,12 @@ export function Settings({
         setSecret("");
         setId("");
       }
-      if (action === "deepseek") close();
+      if (action === "deepseek" && dialog.current?.open) close();
       else setStatus(action === "test" ? "连接成功" : "设置已更新");
     } catch (e) {
       setStatus(String(e));
     } finally {
-      setBusy(false);
+      setPending(false);
     }
   }
   return (
@@ -71,34 +74,37 @@ export function Settings({
           />
           始终显示 Mia 的英文原文
         </label>
-        <h3>DeepSeek {deepseek && <small>已配置</small>}</h3>
-        <p>
-          对话、语言评分和按需翻译会分别发送所需的文字、转写和必要上下文至
-          DeepSeek，可能分别计费。密钥保存在 Windows 凭据管理器。
-        </p>
-        <input
-          type="password"
-          autoComplete="off"
-          aria-label="DeepSeek API Key"
-          placeholder={deepseek ? "输入新的 API Key" : "DeepSeek API Key"}
-          value={key}
-          onChange={(e) => setKey(e.target.value)}
-        />
-        <div className="row">
-          <button
-            className="primary"
-            disabled={!key.trim()}
-            onClick={() => void save("deepseek", key)}
-          >
-            验证并保存
-          </button>
-          {deepseek && (
-            <>
-              <button onClick={() => void save("test")}>测试连接</button>
-              <button onClick={() => void save("clearKey")}>清除密钥</button>
-            </>
-          )}
-        </div>
+        <fieldset disabled={checking}>
+          <h3>DeepSeek {deepseek && <small>已配置</small>}</h3>
+          <p>
+            对话、语言评分和按需翻译会分别发送所需的文字、转写和必要上下文至
+            DeepSeek，可能分别计费。密钥保存在 Windows 凭据管理器。
+          </p>
+          <input
+            type="password"
+            autoComplete="off"
+            aria-label="DeepSeek API Key"
+            placeholder={deepseek ? "输入新的 API Key" : "DeepSeek API Key"}
+            value={key}
+            onChange={(e) => setKey(e.target.value)}
+          />
+          <div className="row">
+            <button
+              className="primary"
+              disabled={!key.trim()}
+              onClick={() => void save("deepseek", key)}
+            >
+              验证并保存
+            </button>
+            {deepseek && (
+              <>
+                <button onClick={() => void save("test")}>测试连接</button>
+                <button onClick={() => void save("clearKey")}>清除密钥</button>
+              </>
+            )}
+          </div>
+          {checking && <small>正在检查 DeepSeek…</small>}
+        </fieldset>
         <details>
           <summary>
             腾讯云口语评测 {settings.consent ? "· 已启用" : "· 未启用"}
