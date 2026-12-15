@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>口语练习 · 界面原型</title>
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      height: 100dvh;
+      display: grid;
+      grid-template-columns: 1fr min(62vw, 100vw - 416px) 1fr;
+      color: #0c1016;
+      background: white;
+      font: 18px/1.5 "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+    }
+
+    nav {
+      max-width: 216px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      padding: min(7.75vh, 80px) 12px 20px;
+      overflow-y: auto;
+    }
+
+    button {
+      flex: 0 0 38px;
+      padding: 0 12px;
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      font-size: 15px;
+      text-align: left;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      cursor: pointer;
+    }
+
+    button:hover { background: #f6f6f7; }
+    button:focus-visible { outline: 2px solid #727983; }
+    button[aria-current="true"] {
+      background: #ecedef;
+      font-weight: 600;
+    }
+
+    main {
+      position: relative;
+      container-type: size;
+      margin-block: 3.45dvh;
+      border: 1px solid #f5f5f6;
+      border-radius: 28px;
+      background: white;
+      box-shadow: 0 10px 36px rgb(15 23 42 / 9%), 0 3px 9px rgb(15 23 42 / 6%);
+    }
+
+    .assistant {
+      position: absolute;
+      inset: 8px 0 auto;
+      display: grid;
+      justify-items: center;
+      gap: 5px;
+    }
+
+    .avatar {
+      width: min(40px, 16cqh);
+      filter: drop-shadow(0 2px 3px rgb(28 52 54 / 13%));
+    }
+
+    .voice {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      width: 68px;
+      height: 24px;
+      padding-inline: 11px;
+      background: linear-gradient(#f3f6f5, #e8efed);
+      box-shadow: inset 0 0 0 1px rgb(39 76 74 / 6%);
+      border-radius: 999px;
+    }
+
+    .voice span {
+      width: 2px;
+      height: var(--peak);
+      background: #395f5d;
+      border-radius: 999px;
+      animation: speak var(--tempo) ease-in-out var(--delay) infinite;
+    }
+
+    .chat-input {
+      position: absolute;
+      inset: auto 0 clamp(14px, 3cqh, 24px);
+      margin-inline: auto;
+      width: min(520px, calc(100% - 48px));
+      field-sizing: content;
+      min-height: 44px;
+      max-height: min(152px, 32cqh);
+      padding: 10px 22px;
+      appearance: none;
+      border: 0;
+      outline: none;
+      border-radius: 24px;
+      background: #f6f7f7;
+      box-shadow: 0 4px 16px -6px rgb(34 47 46 / 16%);
+      color: #25302f;
+      caret-color: #395f5d;
+      font: inherit;
+      font-size: 16px;
+      line-height: 24px;
+      resize: none;
+    }
+
+    .chat-input::placeholder { color: #65716e; }
+    .chat-input:focus {
+      background: #fff;
+      box-shadow: 0 6px 24px -5px rgb(34 47 46 / 18%), 0 2px 8px rgb(34 47 46 / 5%);
+    }
+
+    @keyframes speak {
+      0%, 100% { transform: scaleY(.32); }
+      23% { transform: scaleY(.95); }
+      46% { transform: scaleY(.46); }
+      69% { transform: scaleY(1); }
+      85% { transform: scaleY(.55); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .voice span { animation: none; }
+    }
+
+    @media (max-width: 760px) {
+      body { grid-template-columns: 1fr; grid-template-rows: 70px 1fr 70px; }
+      nav { max-width: none; flex-direction: row; overflow-x: auto; padding: 12px; }
+      button { flex: none; height: 40px; }
+      main { margin: 0 12px; border-radius: 20px; }
+    }
+  </style>
+</head>
+<body>
+  <nav aria-label="聊天历史">
+    <button aria-current="true">策划一个周末读书会</button>
+    <button>优化产品介绍文案</button>
+    <button>整理本周工作计划</button>
+    <button>把会议记录变成待办</button>
+    <button>分析用户访谈反馈</button>
+    <button>设计灵感与参考</button>
+    <button>学习计划梳理</button>
+    <button>润色英文自我介绍</button>
+    <button>旅行行程规划</button>
+    <button>周报内容总结</button>
+  </nav>
+  <main aria-label="聊天框">
+    <div class="assistant">
+      <svg class="avatar" viewBox="0 0 120 120" role="img" aria-label="AI 练习伙伴">
+        <defs>
+          <radialGradient id="orb" cx="32%" cy="18%" r="86%">
+            <stop stop-color="#fffef9"/>
+            <stop offset=".36" stop-color="#e0ebe8"/>
+            <stop offset=".76" stop-color="#9cb9b6"/>
+            <stop offset="1" stop-color="#648683"/>
+          </radialGradient>
+          <radialGradient id="glow" cx="78%" cy="78%" r="53%">
+            <stop stop-color="#e1daca"/>
+            <stop offset="1" stop-color="#e1daca" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+        <circle cx="60" cy="60" r="59" fill="url(#orb)"/>
+        <circle cx="60" cy="60" r="59" fill="url(#glow)"/>
+        <path d="M20 32Q38 4 72 9" fill="none" stroke="white" stroke-opacity=".55" stroke-width="3" stroke-linecap="round"/>
+        <g fill="#183937">
+          <rect x="37" y="49" width="8" height="17" rx="4"/>
+          <rect x="75" y="49" width="8" height="17" rx="4"/>
+          <path d="M52 70Q60 79 68 70" fill="none" stroke="#183937" stroke-width="4.5" stroke-linecap="round"/>
+        </g>
+      </svg>
+      <div class="voice" role="img" aria-label="AI 说话动效预览"></div>
+    </div>
+    <textarea class="chat-input" rows="1" aria-label="聊天消息" placeholder="输入消息…"></textarea>
+  </main>
+  <script>
+    const voice = document.querySelector('.voice');
+    const peaks = [16, 30, 52, 36, 48, 70, 44, 32, 56, 30, 16];
+    peaks.forEach((peak, index) => {
+      const bar = document.createElement('span');
+      bar.style.setProperty('--peak', peak + '%');
+      bar.style.setProperty('--tempo', (1100 + (index * 79) % 420) + 'ms');
+      bar.style.setProperty('--delay', (-index * 73) + 'ms');
+      voice.append(bar);
+    });
+
+    const topics = document.querySelector('nav');
+    topics.addEventListener('click', event => {
+      const selected = event.target.closest('button');
+      if (!selected) return;
+      topics.querySelector('[aria-current]').removeAttribute('aria-current');
+      selected.setAttribute('aria-current', 'true');
+    });
+  </script>
+</body>
+</html>
