@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" class="avatar" viewBox="0 0 120 120" role="img" aria-label="AI 练习伙伴">
+        <defs>
+          <radialGradient id="orb" cx="32%" cy="18%" r="86%">
+            <stop stop-color="#fffef9"/>
+            <stop offset=".36" stop-color="#e0ebe8"/>
+            <stop offset=".76" stop-color="#9cb9b6"/>
+            <stop offset="1" stop-color="#648683"/>
+          </radialGradient>
+          <radialGradient id="glow" cx="78%" cy="78%" r="53%">
+            <stop stop-color="#e1daca"/>
+            <stop offset="1" stop-color="#e1daca" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+        <circle cx="60" cy="60" r="59" fill="url(#orb)"/>
+        <circle cx="60" cy="60" r="59" fill="url(#glow)"/>
+        <path d="M20 32Q38 4 72 9" fill="none" stroke="white" stroke-opacity=".55" stroke-width="3" stroke-linecap="round"/>
+        <g fill="#183937">
+          <rect x="37" y="49" width="8" height="17" rx="4"/>
+          <rect x="75" y="49" width="8" height="17" rx="4"/>
+          <path d="M52 70Q60 79 68 70" fill="none" stroke="#183937" stroke-width="4.5" stroke-linecap="round"/>
+        </g>
+      </svg>
