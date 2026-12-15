@@ -92,6 +92,35 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/");
   await expect(page.getByText("今天想聊点什么？")).toBeVisible();
 });
+test("顶栏收展侧栏保留草稿，打开设置仍能操作窗口", async ({ page }) => {
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const box = page.locator("main textarea");
+  for (const [width, height] of [
+    [1180, 800],
+    [580, 520],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await box.fill("My draft");
+    await button("收起侧栏").click();
+    await expect(page.locator("nav")).toBeHidden();
+    await expect(box).toHaveValue("My draft");
+    await expect(box).toBeInViewport();
+    await button("展开侧栏").click();
+    await expect(button("当前话题")).toHaveAttribute("aria-current", "true");
+    await button("练习设置").click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(page.getByRole("main")).toHaveJSProperty("inert", true);
+    await box.evaluate((input) => input.focus());
+    await expect(box).not.toBeFocused();
+    for (const label of ["最小化", "最大化", "关闭窗口"]) {
+      await button(label).click({ trial: true });
+    }
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(box).toHaveValue("My draft");
+  }
+});
 test("旧话题迟到时保留单个边界，失败的文字可继续编辑", async ({ page }) => {
   const box = page.getByRole("textbox");
   await box.fill("old");

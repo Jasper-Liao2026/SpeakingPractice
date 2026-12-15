@@ -9,8 +9,8 @@ import {
   Play,
   Trash2,
   X,
-  MessagesSquare,
 } from "lucide-react";
+import { TitleBar } from "./TitleBar";
 import { Session } from "./session";
 import { Settings } from "./Settings";
 import { Bubble } from "./Bubble";
@@ -22,6 +22,7 @@ function App() {
   const [session] = useState(() => new Session(update));
   const [text, setText] = useState("");
   const [settings, setSettings] = useState(false);
+  const [sidebar, setSidebar] = useState(true);
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(
     null,
   );
@@ -131,12 +132,16 @@ function App() {
     session.active?.startsWith("example");
   const draft = recording.draft;
   return (
-    <div className="layout" onClick={() => setMenu(null)}>
-      <nav aria-label="聊天历史">
-        <h1>
-          <MessagesSquare />
-          口语练习
-        </h1>
+    <div
+      className={sidebar ? "layout" : "layout collapsed"}
+      onClick={() => setMenu(null)}
+    >
+      <TitleBar
+        expanded={sidebar}
+        toggle={() => setSidebar((value) => !value)}
+        onError={session.warn}
+      />
+      <nav id="sidebar" aria-label="聊天历史" inert={settings}>
         <button
           className="new"
           title="保留历史，从空白上下文开始"
@@ -169,7 +174,7 @@ function App() {
           练习设置
         </button>
       </nav>
-      <main aria-label="聊天框" tabIndex={-1}>
+      <main aria-label="聊天框" tabIndex={-1} inert={settings}>
         <div className="partner">
           <img src={avatar} alt="Mia" />
           <div

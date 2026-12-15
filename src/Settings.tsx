@@ -18,7 +18,7 @@ export function Settings({
   const [status, setStatus] = useState("");
   const { deepseek, soe, settings } = session.data;
   useEffect(() => {
-    dialog.current?.showModal();
+    dialog.current?.show();
   }, []);
   async function save(action: string, value = "", id = "") {
     const isDeepSeek = ["deepseek", "test", "clearKey"].includes(action);
@@ -43,6 +43,8 @@ export function Settings({
   return (
     <dialog
       ref={dialog}
+      aria-label="练习设置"
+      closedby="closerequest"
       onCancel={(e) => {
         e.preventDefault();
         if (!busy) close();

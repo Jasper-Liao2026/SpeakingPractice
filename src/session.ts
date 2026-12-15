@@ -98,11 +98,11 @@ export class Session {
   private synthesis = new Serial();
   private generation = 0;
   constructor(private change: () => void) {}
-  warn(error: unknown) {
+  warn = (error: unknown) => {
     if (error === "任务已取消") return;
     this.error = String(error);
     this.change();
-  }
+  };
   async refresh() {
     const rev = ++this.revision;
     try {

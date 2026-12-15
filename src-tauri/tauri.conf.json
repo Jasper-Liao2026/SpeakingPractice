@@ -12,6 +12,7 @@
     "windows": [
       {
         "title": "SpeakingPractice · 口语练习",
+        "decorations": false,
         "width": 1180,
         "height": 800,
         "minWidth": 580,
@@ -27,7 +28,11 @@
             "main"
           ],
           "permissions": [
-            "core:default"
+            "core:default",
+            "core:window:allow-start-dragging",
+            "core:window:allow-minimize",
+            "core:window:allow-toggle-maximize",
+            "core:window:allow-close"
           ]
         }
       ]

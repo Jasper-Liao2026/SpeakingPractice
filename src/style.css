@@ -10,6 +10,7 @@
   --green: #315e57;
   --muted: #586c68;
   --soft: #f3f6f5;
+  --title-height: 40px;
 }
 body,
 h1,
@@ -21,6 +22,7 @@ p {
 .layout {
   display: grid;
   height: 100dvh;
+  grid-template-rows: var(--title-height) minmax(0, 1fr);
   grid-template-columns: 1fr min(62vw, 100vw - 416px) 1fr;
 }
 button,
@@ -73,25 +75,47 @@ button.primary {
 .primary:hover {
   background: #214941;
 }
+.titlebar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  color: #263432;
+  user-select: none;
+  background: white;
+  z-index: 2;
+}
+.titlebar h1 {
+  font-size: 14px;
+  font-weight: 600;
+  margin-right: auto;
+}
+.titlebar button {
+  width: 46px;
+  height: 100%;
+  border-radius: 0;
+  font: 10px "Segoe Fluent Icons", "Segoe MDL2 Assets";
+}
+.titlebar button:focus-visible {
+  outline-offset: -3px;
+}
+.titlebar .sidebar-toggle {
+  width: 32px;
+  height: 30px;
+  margin: 0 8px 0 12px;
+  border-radius: 6px;
+  padding: 0;
+}
+.titlebar .close-window:hover {
+  background: #c42b1c;
+  color: white;
+}
 nav {
   display: flex;
   flex-flow: column;
   gap: 5px;
   min-height: 0;
   max-width: 216px;
-  padding: min(7.75vh, 80px) 12px 6vh;
-}
-h1 {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  font-size: 18px;
-  margin: 0 11px 18px;
-}
-h1 svg {
-  color: var(--green);
-  width: 23px;
-  height: 23px;
+  padding: 14px 12px 4vh;
 }
 nav button {
   justify-content: flex-start;
@@ -122,7 +146,7 @@ main {
   position: relative;
   display: flex;
   flex-direction: column;
-  margin-block: 3.45dvh;
+  margin-block: 10px 3.45dvh;
   border: 1px solid #f5f5f6;
   border-radius: 28px;
   background: white;
@@ -350,17 +374,25 @@ summary {
   font-size: 14px;
   padding: 6px 18px;
 }
+.layout:has(dialog[open])::after {
+  content: "";
+  position: fixed;
+  inset: var(--title-height) 0 0;
+  background: #10201f38;
+  z-index: 1;
+}
 dialog {
+  position: fixed;
+  inset: var(--title-height) 0 0;
+  margin: auto;
+  z-index: 2;
   color: inherit;
   border: none;
   border-radius: 22px;
   box-shadow: 0 12px 60px #14262224;
   width: min(480px, 92vw);
-  max-height: 90dvh;
+  max-height: calc(100dvh - var(--title-height) - 24px);
   padding: 24px;
-}
-dialog::backdrop {
-  background: #10201f38;
 }
 header,
 label {
@@ -432,7 +464,7 @@ dialog .danger {
 @media (max-width: 760px) {
   .layout {
     grid-template-columns: 100%;
-    grid-template-rows: auto 1fr;
+    grid-template-rows: var(--title-height) auto minmax(0, 1fr);
   }
   main {
     margin: 0 12px 12px;
@@ -443,9 +475,6 @@ dialog .danger {
     flex-direction: row;
     padding: 10px 12px;
     align-items: center;
-  }
-  nav h1 {
-    display: none;
   }
   .topics {
     display: flex;
@@ -461,4 +490,15 @@ dialog .danger {
   .composer {
     width: calc(100% - 26px);
   }
+}
+.layout.collapsed {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: var(--title-height) minmax(0, 1fr);
+}
+.collapsed nav {
+  display: none;
+}
+.collapsed main {
+  width: min(960px, 100% - 32px);
+  margin: 10px auto 16px;
 }
