@@ -10,7 +10,29 @@ test.beforeEach(async ({ page }) => {
       soe: false,
       pendingCleanup: false,
     };
-    let count = 0;
+    const saved = sessionStorage.getItem("saved");
+    if (saved) Object.assign(data, JSON.parse(saved));
+    let count = data.messages.length;
+    let attempt = 0;
+    const calls: string[] = [];
+    const previews = new Map<string, { text: string; wav: number[] }>();
+    const events = (name: string) =>
+      new Promise<void>((resolve) =>
+        window.addEventListener(name, () => resolve(), { once: true }),
+      );
+    const mock = {
+      calls,
+      data,
+      previews,
+      results: ["Pretty good!"] as (string | null)[],
+      pause: false,
+      failSave: false,
+      pauseSave: false,
+      flow: "",
+      timing: {} as Record<string, number>,
+      played: [] as number[],
+      insert,
+    };
     function insert(
       role: Message["role"],
       text: string,
@@ -37,10 +59,98 @@ test.beforeEach(async ({ page }) => {
       data.messages.push(m);
       return m;
     }
+    const audio = new Map<string, ArrayBuffer>();
+    const realAudio = window.Audio;
+    window.Audio = class extends realAudio {
+      constructor() {
+        super();
+        this.muted = true;
+        this.addEventListener("playing", () => {
+          mock.timing.playing ??= performance.now();
+        });
+        this.addEventListener("playing", () =>
+          mock.played.push(this.playbackRate),
+        );
+      }
+    };
+    function sample() {
+      const buffer = new ArrayBuffer(16044);
+      const bytes = new Uint8Array(buffer);
+      const view = new DataView(buffer);
+      bytes.set(new TextEncoder().encode("RIFF"));
+      bytes.set(new TextEncoder().encode("WAVEfmt "), 8);
+      bytes.set(new TextEncoder().encode("data"), 36);
+      for (const [offset, v] of [
+        [4, 16036],
+        [16, 16],
+        [24, 16000],
+        [28, 32000],
+        [40, 16000],
+      ])
+        view.setUint32(offset, v, true);
+      for (const [offset, v] of [
+        [20, 1],
+        [22, 1],
+        [32, 2],
+        [34, 16],
+      ])
+        view.setUint16(offset, v, true);
+      return buffer;
+    }
     async function invoke(
       command: string,
-      { stage, id, text, wav, action }: Record<string, string> = {},
+      {
+        stage,
+        id,
+        text,
+        wav,
+        action,
+        progress,
+        value,
+        consent,
+      }: Partial<{
+        stage: string;
+        index: number;
+        failed: boolean;
+        id: string;
+        text: string;
+        wav: number[];
+        action: string;
+        progress: { onmessage: (s: string) => void };
+        value: string;
+        consent: string | null;
+      }> = {},
     ) {
+      calls.push(stage ?? command);
+      if (command === "begin_preview") return String(++attempt);
+      if (command === "discard_preview") return previews.delete(id!);
+      if (command === "preview") {
+        const result = mock.results.shift();
+        if (mock.pause) {
+          progress!.onmessage("Yesterday I go");
+          await events("finish-" + id);
+          progress!.onmessage("Yesterday I go shopping");
+        }
+        if (result === undefined) throw "本地识别失败";
+        if (result) previews.set(id!, { text: result, wav: wav! });
+        return result;
+      }
+      if (command === "confirm_preview") {
+        if (mock.pauseSave) await events("finish-save");
+        if (mock.failSave) throw "保存失败";
+        const record = previews.get(id!)!;
+        previews.delete(id!);
+        const m = insert("user", record.text, data.settings.topic, true);
+        audio.set(m.id, new Uint8Array(record.wav).buffer);
+        m.detected = true;
+        m.consent = consent ?? null;
+        return structuredClone(m);
+      }
+      if (command === "configure" && action === "english") {
+        data.settings.english = value === "true";
+        return null;
+      }
+      if (command === "audio") return audio.get(id!);
       if (command === "snapshot") return structuredClone(data);
       if (command === "configure" && action === "topic") {
         data.settings.topic++;
@@ -48,9 +158,7 @@ test.beforeEach(async ({ page }) => {
       }
       if (command === "add") {
         if (text === "rejected") throw "保存失败";
-        return structuredClone(
-          insert("user", text, data.settings.topic, !!wav),
-        );
+        return structuredClone(insert("user", text!, data.settings.topic));
       }
       if (command === "remove") {
         data.messages = id ? data.messages.filter((m) => m.id !== id) : [];
@@ -84,14 +192,53 @@ test.beforeEach(async ({ page }) => {
         answer.parent = m.id;
         return structuredClone(answer);
       }
-      if (stage === "synthesize") throw "本地合成失败";
+      if (stage === "synthesize") {
+        if (!mock.flow) throw "本地合成失败";
+        m.audio = true;
+        delete m.errors.synthesize;
+        audio.set(m.id, sample());
+      }
       return structuredClone(m);
     }
-    Object.assign(window, { __TAURI_INTERNALS__: { invoke } });
+    Object.assign(window, {
+      mock,
+      __TAURI_INTERNALS__: { invoke, transformCallback: () => 1 },
+    });
   });
   await page.goto("/");
   await expect(page.getByText("今天想聊点什么？")).toBeVisible();
 });
+test("语言评分失败显示原因，确认后仅重试评分并保留原话", async ({ page }) => {
+  await page.evaluate(() => {
+    const m = window.mock.insert("user", "Pretty good!", 1, true);
+    m.detected = true;
+    m.replied = true;
+    m.errors.analyze = "DeepSeek 未返回评分内容，请稍后重试语言评分。";
+  });
+  await page.getByText("重新开始话题").click();
+  const summary = page.locator(".feedback summary");
+  await expect(summary).toContainText("语言评分失败");
+  await summary.click();
+  await expect(page.locator(".feedback")).toContainText("未返回评分内容");
+  const retry = page.getByRole("button", { name: "重试语言评分" });
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await retry.click();
+  expect(await page.evaluate(() => window.mock.calls)).not.toContain("analyze");
+  page.once("dialog", (dialog) => dialog.accept());
+  await retry.click();
+  await expect(summary).toContainText("分析中");
+  await page.evaluate(() => window.dispatchEvent(new Event("release-score")));
+  await expect(summary).toContainText("语法 98");
+  await expect(page.locator("article.user .bubble p")).toHaveText(
+    "Pretty good!",
+  );
+  expect(
+    await page.evaluate(() =>
+      window.mock.calls.filter((s) => !["snapshot", "configure"].includes(s)),
+    ),
+  ).toEqual(["analyze"]);
+});
+
 test("顶栏收展侧栏保留草稿，打开设置仍能操作窗口", async ({ page }) => {
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
@@ -140,9 +287,7 @@ test("旧话题迟到时保留单个边界，失败的文字可继续编辑", as
   await expect(page.getByRole("alert")).toContainText("保存失败");
   await expect(box).toHaveValue("rejected");
 });
-test("长按松开只发一次，语音转写慢仍按序回复，评分独立完成", async ({
-  page,
-}) => {
+test("长按松开等确认，后续对话按序回复，评分独立完成", async ({ page }) => {
   const box = page.getByRole("textbox");
   await box.press("Space");
   await expect(box).toHaveValue(" ");
@@ -150,6 +295,10 @@ test("长按松开只发一次，语音转写慢仍按序回复，评分独立�
   await page.keyboard.down("Space");
   await expect(page.getByText(/录音中 1 秒/)).toBeVisible();
   await page.keyboard.up("Space");
+  await expect(box).toHaveValue("Pretty good!");
+  await expect(page.locator("article")).toHaveCount(0);
+  await page.getByText("确认发送").click();
+  await expect(box).toHaveValue(" ");
   await box.fill("next");
   await box.press("Enter");
   await expect(page.locator("article.assistant p")).toHaveText([
@@ -170,4 +319,251 @@ test("长按松开只发一次，语音转写慢仍按序回复，评分独立�
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "清空聊天记录" }).click();
   await expect(page.locator("article")).toHaveCount(0);
+});
+
+declare global {
+  interface Window {
+    mock: {
+      calls: string[];
+      data: Data;
+      results: (string | null)[];
+      pause: boolean;
+      failSave: boolean;
+      pauseSave: boolean;
+      flow: string;
+      timing: Record<string, number>;
+      played: number[];
+      insert: (
+        role: Message["role"],
+        text: string,
+        topic: number,
+        voice?: boolean,
+      ) => Message;
+    };
+  }
+}
+async function stopRecording(
+  page: import("@playwright/test").Page,
+  start = true,
+) {
+  if (start) await page.getByLabel("开始录音").click();
+  await expect(page.getByText(/录音中 1 秒/)).toBeVisible();
+  await page.getByText("停止", { exact: true }).click();
+}
+
+test("多句逐段预览、只读、试听、保存失败重试和连点防重，窄窗常显全文", async ({
+  page,
+}) => {
+  const full =
+    "Yesterday I go shopping. I bought fifteen apples and took them home to share with my friends.";
+  await page.setViewportSize({ width: 580, height: 520 });
+  await page.evaluate((text) => {
+    window.mock.pause = true;
+    window.mock.results = [text];
+    window.mock.data.settings.consent = "active";
+  }, full);
+  await page.getByText("重新开始话题").click();
+  const box = page.locator("main textarea");
+  await box.fill("unsubmitted");
+  await stopRecording(page);
+  const confirm = page.getByText("确认发送");
+  await expect(box).toHaveValue("Yesterday I go");
+  await expect(box).toHaveJSProperty("readOnly", true);
+  await expect(confirm).toBeDisabled();
+  await box.press("Enter");
+  await page.evaluate(() => window.dispatchEvent(new Event("finish-1")));
+  await expect(box).toHaveValue(full);
+  await expect(confirm).toBeEnabled();
+  await page.getByText(/试听/).click();
+  await expect(page.locator(".composer").getByText(/暂停/)).toBeVisible();
+  await expect(page.locator("article")).toHaveCount(0);
+  expect(
+    await page.evaluate(() =>
+      window.mock.calls.filter((s) =>
+        ["add", "confirm_preview", "chat", "analyze", "soe"].includes(s),
+      ),
+    ),
+  ).toEqual([]);
+  await page.evaluate(() => {
+    window.mock.failSave = true;
+  });
+  await confirm.click();
+  await expect(page.getByRole("alert")).toContainText("保存失败");
+  await expect(box).toHaveValue(full);
+  await page.evaluate(() => {
+    window.mock.failSave = false;
+  });
+  await confirm.dblclick();
+  await expect(box).toHaveValue("unsubmitted");
+  await expect(page.locator("article.user")).toHaveCount(1);
+  const bubble = page.locator("article.user .bubble");
+  await expect(bubble.locator("p")).toHaveText(full);
+  const listen = bubble.locator(".listen");
+  await listen.click();
+  await expect(listen).toHaveText("暂停");
+  await expect(bubble.locator("p")).toHaveText(full);
+  await listen.click();
+  await expect(listen).toHaveText(/秒/);
+  await expect(bubble.locator("p")).toHaveText(full);
+  expect(
+    await bubble.evaluate(
+      (el) =>
+        el.scrollWidth <= el.clientWidth &&
+        el.querySelector("p")!.clientHeight > 30,
+    ),
+  ).toBe(true);
+  await page.locator("summary").click();
+  await expect(bubble.locator("p")).toHaveText(full);
+  await page.locator("summary").click();
+  expect(
+    await page.evaluate(() =>
+      window.mock.calls
+        .filter((s) =>
+          [
+            "preview",
+            "detect",
+            "transcribe",
+            "chat",
+            "analyze",
+            "soe",
+          ].includes(s),
+        )
+        .sort(),
+    ),
+  ).toEqual(["analyze", "chat", "preview", "soe"]);
+  await page.evaluate(() =>
+    sessionStorage.setItem("saved", JSON.stringify(window.mock.data)),
+  );
+  await page.reload();
+  await expect(bubble.locator("p")).toHaveText(full);
+  await expect(listen).toBeVisible();
+  expect(await page.evaluate(() => window.mock.calls)).toEqual(["snapshot"]);
+});
+
+test("A 迟到不能替换 B，丢弃和退出不发消息", async ({ page }) => {
+  await page.evaluate(() => {
+    window.mock.pause = true;
+    window.mock.results = ["old", "new", "third"];
+  });
+  await stopRecording(page);
+  await expect(page.getByRole("textbox")).toHaveValue("Yesterday I go");
+  await page.getByRole("button", { name: "重录" }).click();
+  await page.evaluate(() => {
+    window.mock.pause = false;
+  });
+  await stopRecording(page, false);
+  await expect(page.getByRole("textbox")).toHaveValue("new");
+  await page.evaluate(() => window.dispatchEvent(new Event("finish-1")));
+  await expect(page.getByRole("textbox")).toHaveValue("new");
+  await page.getByText("丢弃").click();
+  await expect(page.getByRole("textbox")).toHaveValue("");
+  await stopRecording(page);
+  await expect(page.getByRole("textbox")).toHaveValue("third");
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+  await expect(page.getByRole("textbox")).toHaveValue("");
+  await expect(page.locator("article")).toHaveCount(0);
+  expect(
+    await page.evaluate(() =>
+      window.mock.calls.filter((s) => s === "discard_preview"),
+    ),
+  ).toHaveLength(3);
+});
+
+test("静音只可重录，故障和空结果可用原音重试，恢复后等待确认", async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    window.mock.results = [null, "", "Retry worked."];
+  });
+  await stopRecording(page);
+  const box = page.getByRole("textbox");
+  await expect(box).toHaveValue(/人声/);
+  await expect(page.getByText("确认发送")).toBeDisabled();
+  await expect(page.getByText("重试转写")).toHaveCount(0);
+  await page.getByRole("button", { name: "重录" }).click();
+  await page.evaluate(() => {
+    window.mock.results = [];
+  });
+  await stopRecording(page, false);
+  await expect(box).toHaveValue("本地识别失败");
+  await page.evaluate(() => {
+    window.mock.results = ["", "Retry worked."];
+  });
+  await page.getByText("重试转写").click();
+  await expect(box).toHaveValue(/未识别/);
+  await expect(page.getByText("确认发送")).toBeDisabled();
+  await page.getByText("重试转写").click();
+  await expect(box).toHaveValue("Retry worked.");
+  await expect(page.locator("article")).toHaveCount(0);
+  await page.getByText("确认发送").click();
+  await expect(page.locator("article.user .bubble p")).toHaveText(
+    "Retry worked.",
+  );
+  expect(await page.evaluate(() => window.mock.calls)).not.toContain("soe");
+});
+
+test("长按到时自动预览，松键不发", async ({ page }) => {
+  await page.clock.install();
+  await page.locator("main").focus();
+  await page.keyboard.down("Space");
+  await expect(page.getByText(/录音中 1 秒/)).toBeVisible();
+  await page.clock.fastForward(54000);
+  await expect(page.getByText(/60 秒自动停止/)).toBeVisible();
+  await page.clock.fastForward(6000);
+  await page.keyboard.up("Space");
+  await expect(page.getByRole("textbox")).toHaveValue("Pretty good!");
+  await expect(page.locator("article")).toHaveCount(0);
+  await page.getByText("确认发送").click();
+  await expect(page.locator("article.user")).toHaveCount(1);
+});
+
+test("历史原文、缺失转写手动重试和 Mia 原文开关互不影响", async ({ page }) => {
+  await page.evaluate(() => {
+    const { insert } = window.mock;
+    Object.assign(insert("user", "Old transcript.", 1, true), {
+      detected: true,
+      replied: true,
+    });
+    Object.assign(insert("assistant", "Hello Mia.", 1), { audio: true });
+    insert("user", "", 1, true).detected = true;
+  });
+  await page.getByText("重新开始话题").click();
+  const old = page.locator("article.user .bubble p").first();
+  await expect(old).toHaveText("Old transcript.");
+  await expect(page.locator("article.assistant p")).toHaveCount(0);
+  expect(await page.evaluate(() => window.mock.calls)).not.toContain(
+    "transcribe",
+  );
+  await page.getByText("练习设置").click();
+  await page.getByLabel(/始终显示/).check();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("article.assistant p")).toHaveText("Hello Mia.");
+  await expect(old).toHaveText("Old transcript.");
+  await page.getByText("重试转写").click();
+  await expect(page.locator("article.user .bubble p")).toHaveText([
+    "Old transcript.",
+    "Pretty good!",
+  ]);
+});
+
+test("确认保存尚未返回时清空，不启动旧语音的对话或评测", async ({ page }) => {
+  await page.evaluate(() => {
+    window.mock.pauseSave = true;
+    window.mock.data.settings.consent = "enabled";
+    window.mock.insert("user", "existing", 1);
+  });
+  await page.getByText("重新开始话题").click();
+  await stopRecording(page);
+  await page.getByText("确认发送").click();
+  await expect(page.getByText("保存中…")).toBeVisible();
+  await page.getByText("练习设置").click();
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "清空聊天记录" }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event("finish-save")));
+  await expect(page.locator("article")).toHaveCount(0);
+  const calls = await page.evaluate(() => window.mock.calls);
+  expect(calls).toContain("remove");
+  expect(calls.filter((s) => ["chat", "analyze", "soe"].includes(s))).toEqual(
+    [],
+  );
 });

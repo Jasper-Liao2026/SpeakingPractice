@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { Player, Recorder, type RecordState } from "./media";
 
 type Dimension = { score: number | null; reason: string; invalid?: boolean };
@@ -62,7 +62,14 @@ class Serial {
     return result;
   }
 }
+type Preview = {
+  id?: string;
+  status: "working" | "silent" | "error" | "ready" | "saving";
+  text: string;
+};
+
 export class Session {
+  preview?: Preview;
   data: Data = {
     messages: [],
     settings: { topic: 1, level: "B1", english: false, consent: null },
@@ -83,14 +90,102 @@ export class Session {
   );
   recorder = new Recorder(
     (record) => {
-      if (!record.draft) this.player.remove("draft");
       this.recording = record;
+      if (record.draft) void this.transcribe(record.draft);
+      else {
+        this.clearPreview();
+        this.player.remove("draft");
+      }
       this.change();
     },
-    (blob) => this.send("", blob),
     (e) => this.warn(e),
     (blocked) => this.player.block(blocked),
   );
+  private clearPreview() {
+    const current = this.preview;
+    this.preview = undefined;
+    if (current?.id && current.status !== "saving")
+      void invoke("discard_preview", { id: current.id }).catch(this.warn);
+  }
+
+  retryPreview() {
+    if (this.preview?.status === "error" && this.recording.draft)
+      void this.transcribe(this.recording.draft);
+  }
+
+  private async transcribe(blob: Blob) {
+    this.clearPreview();
+    const attempt: Preview = { status: "working", text: "正在转写英文…" };
+    this.preview = attempt;
+    this.change();
+    try {
+      const id = await invoke<string>("begin_preview");
+      if (this.preview !== attempt) {
+        await invoke("discard_preview", { id });
+        return;
+      }
+      attempt.id = id;
+      const bytes = await blob.arrayBuffer();
+      if (this.preview !== attempt) return;
+      const progress = new Channel<string>((text) => {
+        if (this.preview !== attempt || attempt.status !== "working") return;
+        attempt.text = text;
+        this.change();
+      });
+      const text = await invoke<string | null>("preview", {
+        id,
+        wav: Array.from(new Uint8Array(bytes)),
+        progress,
+      });
+      if (this.preview !== attempt) return;
+      if (text === null) {
+        attempt.status = "silent";
+        attempt.text = "未检测到有效人声，请重录。";
+      } else {
+        if (!text.trim()) throw "未识别到英语，请重试或重录。";
+        attempt.status = "ready";
+        attempt.text = text;
+      }
+    } catch (error) {
+      if (this.preview !== attempt) return;
+      attempt.status = "error";
+      attempt.text = String(error);
+    }
+    this.change();
+  }
+
+  confirmPreview() {
+    const attempt = this.preview;
+    if (attempt?.status !== "ready" || !attempt.id) return;
+    attempt.status = "saving";
+    this.player.remove("draft");
+    this.change();
+    const consent = this.data.settings.consent;
+    const generation = this.generation;
+    void this.writes
+      .run(async () => {
+        if (this.preview !== attempt) {
+          await invoke("discard_preview", { id: attempt.id });
+          return;
+        }
+        try {
+          const m = await invoke<Message>("confirm_preview", {
+            id: attempt.id,
+            consent,
+          });
+          if (this.preview === attempt) this.recorder.cancel();
+          if (generation === this.generation) this.submit(m, true);
+          await this.refresh();
+        } catch (error) {
+          if (this.preview === attempt) {
+            attempt.status = "ready";
+            this.warn(error);
+          } else await invoke("discard_preview", { id: attempt.id });
+        }
+      })
+      .catch(this.warn);
+  }
+
   private pending = new Set<string>();
   private revision = 0;
   private writes = new Serial();
@@ -170,7 +265,12 @@ export class Session {
     }
     return m;
   }
-  private submit(m: Message) {
+  private submit(m: Message, confirmedVoice = false) {
+    if (confirmedVoice) {
+      void this.run(m, "analyze");
+      if (m.consent && m.consent === this.data.settings.consent)
+        void this.run(m, "soe");
+    }
     const ready = this.prepare(m);
     const queue = this.chats;
     void this.track(m.id, "chat", () =>
@@ -187,16 +287,12 @@ export class Session {
       }),
     );
   }
-  send(text: string, blob?: Blob, restore?: () => void) {
-    const consent = this.data.settings.consent;
+  send(text: string, restore?: () => void) {
     const generation = this.generation;
     void this.writes
       .run(async () => {
-        const wav = blob
-          ? Array.from(new Uint8Array(await blob.arrayBuffer()))
-          : null;
         if (generation !== this.generation) return;
-        const m = await invoke<Message>("add", { text, wav, consent });
+        const m = await invoke<Message>("add", { text });
         if (generation === this.generation) this.submit(m);
         await this.refresh();
       })

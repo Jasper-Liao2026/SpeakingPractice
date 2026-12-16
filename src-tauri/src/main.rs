@@ -32,7 +32,17 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            snapshot, configure, add, remove, audio, example, process
+            snapshot,
+            configure,
+            add,
+            begin_preview,
+            preview,
+            discard_preview,
+            confirm_preview,
+            remove,
+            audio,
+            example,
+            process
         ])
         .run(tauri::generate_context!())
         .expect("无法打开练习窗口");

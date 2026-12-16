@@ -73,13 +73,58 @@ pub async fn configure(
 }
 
 #[tauri::command]
-pub fn add(
-    state: State<App>,
-    text: String,
-    wav: Option<Vec<u8>>,
-    consent: Option<String>,
-) -> Outcome<Message> {
-    state.store()?.add(text, wav, consent)
+pub fn add(state: State<App>, text: String) -> Outcome<Message> {
+    state.store()?.add(text, None, None)
+}
+
+#[tauri::command]
+pub fn begin_preview(state: State<App>) -> Outcome<String> {
+    Ok(state.store()?.begin_preview())
+}
+
+#[tauri::command]
+pub fn discard_preview(state: State<App>, id: String) -> Outcome<()> {
+    state.store()?.discard_preview(&id);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn preview(
+    state: State<'_, App>,
+    id: String,
+    wav: Vec<u8>,
+    progress: tauri::ipc::Channel<String>,
+) -> Outcome<Option<String>> {
+    let slot = state.inference[0].clone().lock_owned().await;
+    state.store()?.pending_preview(&id)?;
+    let speech = state.speech.clone();
+    let (detected, wav) = offline(move || {
+        let _slot = slot;
+        Ok((speech.detect(&wav)?, wav))
+    })
+    .await?;
+    if !detected {
+        state.store()?.discard_preview(&id);
+        return Ok(None);
+    }
+    let slot = state.inference[1].clone().lock_owned().await;
+    state.store()?.pending_preview(&id)?;
+    let speech = state.speech.clone();
+    let (text, wav) = offline(move || {
+        let _slot = slot;
+        let text = speech.transcribe_progress(&wav, |s| {
+            let _ = progress.send(s);
+        })?;
+        Ok((text, wav))
+    })
+    .await?;
+    state.store()?.finish_preview(&id, wav, text.clone())?;
+    Ok(Some(text))
+}
+
+#[tauri::command]
+pub fn confirm_preview(state: State<App>, id: String, consent: Option<String>) -> Outcome<Message> {
+    state.store()?.confirm(&id, consent)
 }
 #[tauri::command]
 pub fn remove(state: State<App>, id: Option<String>) -> Outcome<()> {

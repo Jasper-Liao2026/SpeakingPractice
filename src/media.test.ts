@@ -27,7 +27,6 @@ describe("录音", () => {
   };
   const stream = { getTracks: () => [track], getAudioTracks: () => [track] };
   const getUserMedia = vi.fn(async () => stream);
-  const send = vi.fn();
   const error = vi.fn();
   const block = vi.fn();
 
@@ -66,7 +65,6 @@ describe("录音", () => {
       (value) => {
         state = value;
       },
-      send,
       error,
       block,
     );
@@ -101,7 +99,6 @@ describe("录音", () => {
     pending.resolve(stream);
     await vi.advanceTimersByTimeAsync(0);
     expect(track.stop).toHaveBeenCalledOnce();
-    expect(send).not.toHaveBeenCalled();
     expect(state.mode).toBe("idle");
   });
 
@@ -121,16 +118,15 @@ describe("录音", () => {
     expect(bytes.getInt16(44, true)).toBe(-32768);
     expect(bytes.getInt16(48, true)).toBe(32767);
     recorder.cancel();
-    recorder.submit();
     expect(state.draft).toBeUndefined();
-    expect(send).not.toHaveBeenCalled();
   });
 
-  it("松开仅发送一次，失焦、取消、设备中断或关闭页面时不发送", async () => {
+  it("松开只进预览，失焦、取消、设备中断或关闭页面时丢弃", async () => {
     await start();
     recorder.release();
     recorder.release();
-    expect(send).toHaveBeenCalledOnce();
+    expect(state.mode).toBe("preview");
+    recorder.cancel();
     for (const interrupt of [
       () => window.dispatchEvent(new Event("blur")),
       () => window.dispatchEvent(new Event("pagehide")),
@@ -141,7 +137,6 @@ describe("录音", () => {
       interrupt();
       recorder.release();
       expect(state.mode).toBe("idle");
-      expect(send).toHaveBeenCalledOnce();
     }
     expect(track.stop).toHaveBeenCalledTimes(5);
     expect(error).toHaveBeenCalledOnce();
@@ -151,7 +146,6 @@ describe("录音", () => {
     await start();
     track.readyState = "ended";
     recorder.release();
-    expect(send).not.toHaveBeenCalled();
     expect(state.mode).toBe("idle");
     expect(error).toHaveBeenCalledOnce();
   });
@@ -168,7 +162,6 @@ describe("录音", () => {
       recorder.release();
       expect(state.mode).toBe("idle");
       expect(state.draft).toBeUndefined();
-      expect(send).not.toHaveBeenCalled();
       expect(track.stop).toHaveBeenCalledOnce();
       expect(track.onmute).toBeNull();
       expect(track.onended).toBeNull();
@@ -178,7 +171,7 @@ describe("录音", () => {
   );
 
   it.each([false, true])(
-    "两种录音方式到时均停在试听，快捷模式 %s",
+    "两种录音方式到时均停在预览，快捷模式 %s",
     async (shortcut) => {
       await start(shortcut);
       vi.advanceTimersByTime(55000);
@@ -188,9 +181,6 @@ describe("录音", () => {
       expect(state.mode).toBe("preview");
       expect(state.seconds).toBe(60);
       expect(track.stop).toHaveBeenCalledOnce();
-      expect(send).not.toHaveBeenCalled();
-      recorder.submit();
-      expect(send).toHaveBeenCalledOnce();
     },
   );
 
@@ -199,7 +189,6 @@ describe("录音", () => {
     input(new Float32Array(16000 * 61));
     recorder.release();
     expect(state.draft?.size).toBe(44 + 16000 * 60 * 2);
-    expect(send).not.toHaveBeenCalled();
   });
 });
 

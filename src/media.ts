@@ -56,7 +56,6 @@ export class Recorder {
 
   constructor(
     private change: (state: RecordState) => void,
-    private send: (wav: Blob) => void,
     private error: (message: string) => void,
     private block: (recording: boolean) => void,
   ) {
@@ -196,21 +195,12 @@ export class Recorder {
     const capture = this.capture;
     if (!capture?.shortcut) return;
     if (this.state.mode === "request") return this.cancel();
-    const exceeded = performance.now() - capture.started >= limit * 1000;
     this.stop();
-    if (!exceeded) this.submit();
   }
 
   cancel() {
     this.close();
     this.set({ mode: "idle", seconds: 0 });
-  }
-
-  submit() {
-    const draft = this.state.draft;
-    if (!draft) return;
-    this.cancel();
-    this.send(draft);
   }
 
   dispose() {

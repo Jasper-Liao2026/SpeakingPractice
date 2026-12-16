@@ -7,6 +7,7 @@ import {
   Square,
   Plus,
   Play,
+  Pause,
   Trash2,
   X,
 } from "lucide-react";
@@ -27,7 +28,7 @@ function App() {
     null,
   );
   const end = useRef<HTMLDivElement>(null);
-  const { data, recording, recorder, player } = session;
+  const { data, recording, recorder, player, preview } = session;
   const { messages } = data;
   const topic = data.settings.topic;
   const latest = messages.at(-1);
@@ -121,9 +122,7 @@ function App() {
         session.warn("消息过长，请分段发送。");
         return;
       }
-      session.send(text.trim(), undefined, () =>
-        setText((current) => current || text),
-      );
+      session.send(text.trim(), () => setText((current) => current || text));
       setText("");
     }
   }
@@ -131,6 +130,7 @@ function App() {
     messages.some((m) => m.role === "assistant" && m.id === session.active) ||
     session.active?.startsWith("example");
   const draft = recording.draft;
+  const saving = preview?.status === "saving";
   return (
     <div
       className={sidebar ? "layout" : "layout collapsed"}
@@ -263,8 +263,55 @@ function App() {
             </button>
           </div>
         )}
-        <div className="composer">
-          {recording.mode === "idle" ? (
+        <div className={draft ? "composer preview" : "composer"}>
+          {draft && preview ? (
+            <>
+              <textarea
+                aria-label="英文转写"
+                readOnly
+                rows={1}
+                value={preview.text}
+                aria-busy={preview.status === "working"}
+              />
+              <div className="row">
+                <button
+                  disabled={saving}
+                  onClick={() => player.play("draft", async () => draft)}
+                >
+                  {session.active === "draft" ? <Pause /> : <Play />}
+                  {session.active === "draft" ? "暂停" : "试听"}{" "}
+                  {recording.seconds} 秒
+                </button>
+                <button
+                  disabled={saving}
+                  onClick={() => {
+                    recorder.cancel();
+                    recorder.start(false);
+                  }}
+                >
+                  重录
+                </button>
+                <button disabled={saving} onClick={() => recorder.cancel()}>
+                  丢弃
+                </button>
+                {preview.status === "error" && (
+                  <button onClick={() => session.retryPreview()}>
+                    重试转写
+                  </button>
+                )}
+                {preview.status === "working" && (
+                  <small role="status">转写中…</small>
+                )}
+                <button
+                  className="primary"
+                  disabled={preview.status !== "ready"}
+                  onClick={() => session.confirmPreview()}
+                >
+                  {saving ? "保存中…" : "确认发送"}
+                </button>
+              </div>
+            </>
+          ) : recording.mode === "idle" ? (
             <>
               <textarea
                 rows={1}
@@ -284,7 +331,7 @@ function App() {
                 }}
               />
               <button
-                title="录音 · 在聊天区长按空格可快捷发送"
+                title="录音 · 在聊天区长按空格录音，松开预览"
                 aria-label="开始录音"
                 onClick={() =>
                   data.deepseek ? recorder.start(false) : setup()
@@ -293,41 +340,31 @@ function App() {
                 <Mic />
               </button>
               {text.trim() && (
-                <button className="primary" aria-label="发送" onClick={submit}>
+                <button
+                  className="primary"
+                  aria-label="发送"
+                  onClick={(event) => {
+                    if (event.detail < 2) submit();
+                  }}
+                >
                   <ArrowUp />
                 </button>
               )}
             </>
           ) : (
             <>
-              <button onClick={() => recorder.cancel()}>
-                {draft ? "丢弃" : "取消"}
-              </button>
+              <button onClick={() => recorder.cancel()}>取消</button>
               <span>
                 {recording.mode === "request"
                   ? "等待麦克风授权…"
-                  : (draft ? "已录制 " : "录音中 ") + recording.seconds + " 秒"}
-                {!draft && recording.seconds >= 50 ? " · 60 秒自动停止" : ""}
+                  : "录音中 " + recording.seconds + " 秒"}
+                {recording.seconds >= 50 ? " · 60 秒自动停止" : ""}
               </span>
-              {draft ? (
-                <>
-                  <button
-                    onClick={() => player.play("draft", async () => draft)}
-                  >
-                    <Play />
-                    {session.active === "draft" ? "暂停" : "试听"}
-                  </button>
-                  <button className="primary" onClick={() => recorder.submit()}>
-                    发送
-                  </button>
-                </>
-              ) : (
-                recording.mode === "recording" && (
-                  <button className="primary" onClick={() => recorder.stop()}>
-                    <Square />
-                    停止
-                  </button>
-                )
+              {recording.mode === "recording" && (
+                <button className="primary" onClick={() => recorder.stop()}>
+                  <Square />
+                  停止
+                </button>
               )}
             </>
           )}

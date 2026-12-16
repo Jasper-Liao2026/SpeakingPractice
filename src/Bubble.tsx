@@ -115,14 +115,14 @@ export function Bubble({ session, m }: Props) {
                 0.75×
               </button>
             )}
-            {m.text && (!ai || !english) && (
+            {m.text && ai && !english && (
               <button onClick={() => setOpen(!open)}>
-                {open ? "收起" : ai ? "英文" : "转写"}
+                {open ? "收起" : "查看全文"}
               </button>
             )}
           </div>
         )}
-        {((!ai && !m.audio) ||
+        {(!ai ||
           open ||
           (ai &&
             (english || (!m.audio && !session.busy(m.id, "synthesize"))))) &&

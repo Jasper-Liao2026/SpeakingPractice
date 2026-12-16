@@ -68,7 +68,14 @@ pub struct Job {
     pub version: Uuid,
     pub _cancel: oneshot::Sender<()>,
 }
+// 当前识别轮次只驻留内存，不进入快照和历史记录。
+struct Preview {
+    id: String,
+    ready: Option<(Vec<u8>, String)>,
+}
+
 pub struct Store {
+    preview: Option<Preview>,
     db: Connection,
     folder: PathBuf,
     pending_cleanup: bool,
@@ -88,6 +95,7 @@ impl Store {
             CREATE INDEX IF NOT EXISTS by_topic ON messages(topic,seq);
         "#))?;
         let mut store = Self {
+            preview: None,
             db,
             folder,
             pending_cleanup: false,
@@ -127,6 +135,7 @@ impl Store {
         local(serde_json::from_str(&data))
     }
     pub fn configure(&mut self, settings: &Settings, greet: bool) -> Outcome<Option<Message>> {
+        let changed_topic = settings.topic != self.settings()?.topic;
         let mut updated = settings.clone();
         let tx = local(self.db.transaction())?;
         let mut greeting = None;
@@ -145,6 +154,9 @@ impl Store {
             [local(serde_json::to_string(&updated))?],
         ))?;
         local(tx.commit())?;
+        if changed_topic {
+            self.preview = None;
+        }
         Ok(greeting)
     }
     pub fn get(&self, id: &str) -> Outcome<Option<Message>> {
@@ -209,22 +221,70 @@ impl Store {
         }
         Ok(())
     }
+    pub fn begin_preview(&mut self) -> String {
+        let id = Uuid::new_v4().to_string();
+        self.preview = Some(Preview {
+            id: id.clone(),
+            ready: None,
+        });
+        id
+    }
+
+    pub fn pending_preview(&self, id: &str) -> Outcome<()> {
+        match &self.preview {
+            Some(p) if p.id == id && p.ready.is_none() => Ok(()),
+            _ => Err(GONE.into()),
+        }
+    }
+
+    pub fn finish_preview(&mut self, id: &str, wav: Vec<u8>, text: String) -> Outcome<()> {
+        self.pending_preview(id)?;
+        if let Some(p) = &mut self.preview {
+            p.ready = Some((wav, text));
+        }
+        Ok(())
+    }
+
+    pub fn discard_preview(&mut self, id: &str) {
+        if self.preview.as_ref().is_some_and(|p| p.id == id) {
+            self.preview = None;
+        }
+    }
+
+    pub fn confirm(&mut self, id: &str, consent: Option<String>) -> Outcome<Message> {
+        let mut preview = self
+            .preview
+            .take_if(|p| p.id == id && p.ready.is_some())
+            .ok_or(GONE)?;
+        let (wav, text) = preview.ready.take().ok_or(GONE)?;
+        let saved = self.add(text.clone(), Some(&wav), consent);
+        if saved.is_err() {
+            preview.ready = Some((wav, text));
+            self.preview = Some(preview);
+        }
+        saved
+    }
+
     pub fn add(
         &mut self,
         text: String,
-        audio: Option<Vec<u8>>,
+        audio: Option<&[u8]>,
         consent: Option<String>,
     ) -> Outcome<Message> {
         let settings = self.settings()?;
         let mut msg = Message::new(settings.topic, "user", text);
         if let Some(bytes) = audio {
-            if !(46..=1_920_044).contains(&bytes.len()) || !msg.text.is_empty() {
+            if !(46..=1_920_044).contains(&bytes.len()) || msg.text.trim().is_empty() {
                 return Err("录音无效，请重新录制。".into());
             }
             msg.seconds = (bytes.len() - 44) as f64 / 32000.;
             msg.voice = true;
+            msg.detected = true;
             msg.consent = consent.filter(|v| Some(v) == settings.consent.as_ref());
-            self.write_audio(&mut msg, &bytes)?;
+            if let Err(error) = self.write_audio(&mut msg, bytes) {
+                self.cleanup()?;
+                return Err(error);
+            }
         } else if msg.text.trim().is_empty() || msg.text.len() > 14000 {
             return Err("请输入有效消息，长文本请分段发送。".into());
         }
@@ -268,6 +328,9 @@ impl Store {
             .map_err(|_| "本地音频无法读取，请检查应用数据目录。".into())
     }
     pub fn remove(&mut self, id: Option<&str>) -> Outcome<()> {
+        if id.is_none() {
+            self.preview = None;
+        }
         local(
             self.db
                 .execute("DELETE FROM messages WHERE ?1 IS NULL OR id=?1", [id]),
@@ -289,14 +352,69 @@ impl Store {
 mod tests {
     use super::*;
     #[test]
+    fn preview_is_private_until_confirmed_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut db = Store::open(tmp.path().to_owned()).unwrap();
+        let old = db.begin_preview();
+        let id = db.begin_preview();
+        assert!(db.finish_preview(&old, vec![1; 50], "old".into()).is_err());
+        db.discard_preview(&old);
+        let text = "Yesterday I go shopping.";
+        db.finish_preview(&id, vec![2; 56], text.into()).unwrap();
+        assert!(db.finish_preview(&id, vec![1; 50], "late".into()).is_err());
+        assert_eq!(db.snapshot().unwrap()["messages"], json!([]));
+        assert_eq!(fs::read_dir(&db.folder).unwrap().count(), 0);
+        assert!(db.confirm(&old, None).is_err());
+        let msg = db.confirm(&id, None).unwrap();
+        assert!(msg.detected && msg.voice && msg.audio);
+        assert!(db.confirm(&id, None).is_err());
+        drop(db);
+        let db = Store::open(tmp.path().to_owned()).unwrap();
+        assert_eq!(db.require(&msg.id).unwrap().text, text);
+        assert_eq!(db.audio(&msg).unwrap(), vec![2; 56]);
+    }
+
+    #[test]
+    fn discarded_or_cleared_preview_cannot_be_sent() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut db = Store::open(tmp.path().to_owned()).unwrap();
+        let id = db.begin_preview();
+        db.discard_preview(&id);
+        assert!(db.finish_preview(&id, vec![2; 50], "late".into()).is_err());
+        let id = db.begin_preview();
+        db.finish_preview(&id, vec![2; 50], "ready".into()).unwrap();
+        db.remove(None).unwrap();
+        assert!(db.confirm(&id, None).is_err());
+    }
+
+    #[test]
+    fn failed_topic_change_and_failed_save_preserve_preview() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut db = Store::open(tmp.path().to_owned()).unwrap();
+        let id = db.begin_preview();
+        db.finish_preview(&id, vec![3; 50], "My draft".into())
+            .unwrap();
+        let mut settings = db.settings().unwrap();
+        settings.topic += 1;
+        db.db.execute_batch("PRAGMA query_only=ON").unwrap();
+        assert!(db.configure(&settings, false).is_err());
+        assert!(db.confirm(&id, None).is_err());
+        assert_eq!(fs::read_dir(&db.folder).unwrap().count(), 0);
+        db.db.execute_batch("PRAGMA query_only=OFF").unwrap();
+        let msg = db.confirm(&id, None).unwrap();
+        assert_eq!(msg.text, "My draft");
+        assert_eq!(msg.topic, 1);
+        assert_eq!(db.audio(&msg).unwrap(), vec![3; 50]);
+    }
+
+    #[test]
     fn restart_delete_and_reset() {
         let tmp = tempfile::tempdir().unwrap();
         let open = || Store::open(tmp.path().to_owned()).unwrap();
         let mut db = open();
         let settings = db.settings().unwrap();
         db.configure(&settings, true).unwrap().unwrap();
-        let mut first = db.add(String::new(), Some(vec![0; 50]), None).unwrap();
-        first.text = "Miso".into();
+        let mut first = db.add("Miso".into(), Some(&[0; 50]), None).unwrap();
         first.report = Some(json!({"score":92}));
         db.reply(&mut first, "Cat".into()).unwrap();
         let second = db.add("Name?".into(), None, None).unwrap();
@@ -334,7 +452,7 @@ mod tests {
         s.consent = Some("new".into());
         db.configure(&s, false).unwrap();
         let record =
-            |db: &mut Store, consent| db.add(String::new(), Some(vec![0; 50]), consent).unwrap();
+            |db: &mut Store, consent| db.add("Miso".into(), Some(&[0; 50]), consent).unwrap();
         assert!(record(&mut db, None).consent.is_none());
         assert!(record(&mut db, Some("old".into())).consent.is_none());
         assert_eq!(record(&mut db, s.consent.clone()).consent, s.consent);
@@ -348,7 +466,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let open = || Store::open(tmp.path().to_owned()).unwrap();
         let mut db = open();
-        let msg = db.add(String::new(), Some(vec![0; 50]), None).unwrap();
+        let msg = db.add("Miso".into(), Some(&[0; 50]), None).unwrap();
         let file = db.folder.join(format!("{}.wav", msg.id));
         let lock = fs::OpenOptions::new()
             .read(true)
