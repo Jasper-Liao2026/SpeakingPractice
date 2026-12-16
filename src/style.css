@@ -6,10 +6,10 @@
     15px/1.65 "Microsoft YaHei UI",
     "Microsoft YaHei",
     sans-serif;
-  color: #192927;
-  --green: #315e57;
-  --muted: #586c68;
-  --soft: #f3f6f5;
+  color: #191919;
+  --ink: #171717;
+  --muted: #595959;
+  --soft: #f3f3f3;
   --title-height: 40px;
 }
 body,
@@ -49,7 +49,7 @@ button {
   white-space: nowrap;
 }
 button:hover {
-  background: #edf1f0;
+  background: #ededed;
 }
 button:disabled {
   opacity: 0.5;
@@ -59,7 +59,7 @@ button:focus-visible,
 summary:focus-visible,
 input:focus-visible,
 select:focus-visible {
-  outline: 2px solid #69938d;
+  outline: 2px solid #555;
 }
 svg {
   width: 18px;
@@ -68,18 +68,18 @@ svg {
   flex: none;
 }
 button.primary {
-  background: var(--green);
+  background: var(--ink);
   color: white;
   padding: 8px 16px;
 }
 .primary:hover {
-  background: #214941;
+  background: #333;
 }
 .titlebar {
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
-  color: #263432;
+  color: #262626;
   user-select: none;
   background: white;
   z-index: 2;
@@ -122,7 +122,7 @@ nav button {
   gap: 10px;
 }
 .new {
-  color: var(--green);
+  color: var(--ink);
   margin-bottom: 9px;
 }
 .topics {
@@ -139,7 +139,7 @@ nav button {
   text-overflow: ellipsis;
 }
 [aria-current="true"] {
-  background: #ecedef;
+  background: #ededed;
   font-weight: 600;
 }
 main {
@@ -147,12 +147,12 @@ main {
   display: flex;
   flex-direction: column;
   margin-block: 10px 3.45dvh;
-  border: 1px solid #f5f5f6;
+  border: 1px solid #f5f5f5;
   border-radius: 28px;
   background: white;
   box-shadow:
-    0 10px 36px rgb(15 23 42 / 9%),
-    0 3px 9px rgb(15 23 42 / 6%);
+    0 10px 36px rgb(0 0 0 / 9%),
+    0 3px 9px rgb(0 0 0 / 6%);
   min-height: 0;
   min-width: 0;
   outline: none;
@@ -219,7 +219,7 @@ main {
   gap: 14px;
   padding: 6px clamp(16px, 5%, 48px);
   scrollbar-width: thin;
-  scrollbar-color: #dae3e1 transparent;
+  scrollbar-color: #dcdcdc transparent;
 }
 .history > * {
   flex: none;
@@ -259,7 +259,8 @@ article.user {
   width: fit-content;
 }
 .user .bubble {
-  background: #e1efea;
+  background: #171717;
+  color: white;
   border-radius: 18px 18px 5px 18px;
   margin-left: auto;
 }
@@ -271,12 +272,39 @@ article.user {
 .bubble button,
 .feedback button {
   font-size: 13px;
-  color: var(--green);
+  color: var(--ink);
   padding: 4px 7px;
 }
 .bubble button:hover,
 .feedback button:hover {
   background: #ffffffa8;
+}
+.user .bubble button,
+.user .bubble .failure {
+  color: inherit;
+}
+.user .bubble small {
+  color: #d6d6d6;
+}
+.user .bubble button:hover {
+  background: #ffffff24;
+}
+.user .bubble button:focus-visible {
+  outline-color: white;
+}
+.failure button,
+button.danger {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+main ::selection,
+.menu::selection {
+  background: #333;
+  color: white;
+}
+.user .bubble ::selection {
+  background: white;
+  color: #111;
 }
 .bubble .listen {
   font-weight: bold;
@@ -314,24 +342,24 @@ summary {
   margin: 6px 0;
 }
 .feedback summary {
-  color: var(--green);
+  color: var(--ink);
 }
 .divider {
   text-align: center;
 }
 .composer {
   width: min(520px, 100% - 48px);
-  background: #f6f7f7;
+  background: #f6f6f6;
   border-radius: 25px;
-  box-shadow: 0 4px 16px -6px #222f2e29;
+  box-shadow: 0 4px 16px -6px #0000001a;
   padding: 5px 7px 5px 18px;
   margin: 16px auto clamp(14px, 3dvh, 24px);
 }
 .composer:focus-within {
   background: white;
   box-shadow:
-    0 6px 24px -5px #222f2e2b,
-    0 2px 8px #222f2e10;
+    0 6px 24px -5px #00000021,
+    0 2px 8px #0000000f;
 }
 .composer textarea {
   flex: 1;
@@ -346,6 +374,7 @@ summary {
   background: none;
   font-size: 16px;
 }
+.composer textarea::placeholder { color: var(--muted); opacity: 1; }
 .composer span {
   flex: 1;
   text-align: center;
@@ -368,7 +397,7 @@ summary {
 .danger,
 .failure,
 [role="alert"] {
-  color: #963b29;
+  color: #333;
 }
 [role="alert"] {
   display: flex;
@@ -381,7 +410,7 @@ summary {
   content: "";
   position: fixed;
   inset: var(--title-height) 0 0;
-  background: #10201f38;
+  background: #00000038;
   z-index: 1;
 }
 dialog {
@@ -392,7 +421,7 @@ dialog {
   color: inherit;
   border: none;
   border-radius: 22px;
-  box-shadow: 0 12px 60px #14262224;
+  box-shadow: 0 12px 60px #00000024;
   width: min(480px, 92vw);
   max-height: calc(100dvh - var(--title-height) - 24px);
   padding: 24px;
@@ -430,10 +459,10 @@ label:has(input) {
 }
 input,
 select {
-  border: 1px solid #d7e1df;
+  border: 1px solid #ddd;
   border-radius: 9px;
   padding: 8px 10px;
-  accent-color: var(--green);
+  accent-color: var(--ink);
 }
 input[type="password"] {
   width: 100%;
@@ -441,7 +470,7 @@ input[type="password"] {
 dialog details {
   font-size: 15px;
   color: inherit;
-  border-block: 1px solid #edf1f0;
+  border-block: 1px solid #ededed;
   padding: 4px 0;
 }
 dialog details input,
