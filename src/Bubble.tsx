@@ -90,9 +90,30 @@ export function Bubble({ session, m }: Props) {
   const ai = m.role === "assistant";
   const playing = session.active === m.id;
   const english = session.data.settings.english;
+  const streaming = session.player.streamState(m.id);
+  const fallback = ai && !m.audio && !session.busy(m.id, "synthesize");
+  const shown = !ai || open || fallback || english ? m.text : "";
+  const fullControl = ai &&
+    m.text &&
+    !fallback &&
+    !english && (
+      <button onClick={() => setOpen(!open)}>
+        {open ? "收起" : "查看全文"}
+      </button>
+    );
+  const provisional = m.parent && session.incoming.get(m.parent)?.id === m.id;
   return (
     <article className={m.role} data-id={m.id}>
       <div className="bubble">
+        {streaming && !m.audio && (
+          <button
+            className="listen"
+            onClick={() => session.player.toggleStream(m.id)}
+          >
+            {streaming === "暂停" ? <Pause /> : <Play />}
+            {streaming}
+          </button>
+        )}
         {m.audio && (
           <div className="row">
             <button
@@ -115,22 +136,16 @@ export function Bubble({ session, m }: Props) {
                 0.75×
               </button>
             )}
-            {m.text && ai && !english && (
-              <button onClick={() => setOpen(!open)}>
-                {open ? "收起" : "查看全文"}
-              </button>
-            )}
+            {fullControl}
           </div>
         )}
-        {(!ai ||
-          open ||
-          (ai &&
-            (english || (!m.audio && !session.busy(m.id, "synthesize"))))) &&
-          m.text && <p lang={ai || m.voice ? "en" : undefined}>{m.text}</p>}
+        {!m.audio && fullControl}
+        {shown && <p lang={ai || m.voice ? "en" : undefined}>{shown}</p>}
         {ai && (
           <>
             {!m.audio && <Task session={session} m={m} stage="synthesize" />}
-            {m.errors.translate || session.busy(m.id, "translate") ? (
+            {provisional ? null : m.errors.translate ||
+              session.busy(m.id, "translate") ? (
               <Task session={session} m={m} stage="translate" />
             ) : (
               <button

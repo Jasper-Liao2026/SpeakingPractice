@@ -74,7 +74,42 @@ struct Preview {
     ready: Option<(Vec<u8>, String)>,
 }
 
+pub struct Narration {
+    pub parent: String,
+    pub sentences: Vec<String>,
+    pub next: usize,
+    pub wav: Vec<u8>,
+}
+
+impl Narration {
+    pub fn append(&mut self, part: &[u8]) -> Outcome<()> {
+        if part.len() <= 44
+            || !part.starts_with(b"RIFF")
+            || &part[8..16] != b"WAVEfmt "
+            || &part[36..40] != b"data"
+            || (part.len() - 44) as u32 != u32::from_le_bytes(part[40..44].try_into().unwrap())
+            || self.wav.len() + part.len() > 128 * 1024 * 1024
+        {
+            return Err("语音片段异常，请重试合成。".into());
+        }
+        if self.wav.is_empty() {
+            self.wav.extend_from_slice(part);
+        } else {
+            if self.wav[8..40] != part[8..40] {
+                return Err("语音片段格式不一致，请重试合成。".into());
+            }
+            self.wav.extend_from_slice(&part[44..]);
+            let size = self.wav.len() as u32;
+            self.wav[4..8].copy_from_slice(&(size - 8).to_le_bytes());
+            self.wav[40..44].copy_from_slice(&(size - 44).to_le_bytes());
+        }
+        self.next += 1;
+        Ok(())
+    }
+}
+
 pub struct Store {
+    pub narrations: HashMap<String, Narration>,
     preview: Option<Preview>,
     db: Connection,
     folder: PathBuf,
@@ -100,6 +135,7 @@ impl Store {
             folder,
             pending_cleanup: false,
             jobs: HashMap::new(),
+            narrations: HashMap::new(),
         };
         store.cleanup()?;
         Ok(store)
@@ -295,8 +331,9 @@ impl Store {
         Ok(msg)
     }
 
-    pub fn reply(&mut self, msg: &mut Message, text: String) -> Outcome<Message> {
+    pub fn reply(&mut self, msg: &mut Message, text: String, id: String) -> Outcome<Message> {
         let mut answer = Message::new(msg.topic, "assistant", text);
+        answer.id = id;
         answer.parent = Some(msg.id.clone());
         msg.replied = true;
         let tx = local(self.db.transaction())?;
@@ -335,6 +372,13 @@ impl Store {
             self.db
                 .execute("DELETE FROM messages WHERE ?1 IS NULL OR id=?1", [id]),
         )?;
+        self.narrations.retain(|reply, n| {
+            id.is_some_and(|item| {
+                item != reply
+                    && (item != n.parent
+                        || !self.jobs.contains_key(&(n.parent.clone(), "chat".into())))
+            })
+        });
         self.jobs
             .retain(|(owner, _), _| id.is_some_and(|item| owner != item));
         self.cleanup()
@@ -408,6 +452,30 @@ mod tests {
     }
 
     #[test]
+    fn combines_only_matching_wave_data() {
+        let mut n = Narration {
+            parent: "p".into(),
+            sentences: vec![],
+            next: 0,
+            wav: vec![],
+        };
+        let mut part = vec![0; 48];
+        part[..4].copy_from_slice(b"RIFF");
+        part[8..16].copy_from_slice(b"WAVEfmt ");
+        part[36..40].copy_from_slice(b"data");
+        part[40] = 4;
+        part[44] = 1;
+        n.append(&part).unwrap();
+        part[44] = 2;
+        n.append(&part).unwrap();
+        assert_eq!(n.wav.len(), 52);
+        assert_eq!(n.wav[4], 44);
+        assert_eq!(n.wav[40], 8);
+        assert_eq!(&n.wav[44..], &[1, 0, 0, 0, 2, 0, 0, 0]);
+        part[24] = 1;
+        assert!(n.append(&part).is_err());
+    }
+    #[test]
     fn restart_delete_and_reset() {
         let tmp = tempfile::tempdir().unwrap();
         let open = || Store::open(tmp.path().to_owned()).unwrap();
@@ -416,7 +484,8 @@ mod tests {
         db.configure(&settings, true).unwrap().unwrap();
         let mut first = db.add("Miso".into(), Some(&[0; 50]), None).unwrap();
         first.report = Some(json!({"score":92}));
-        db.reply(&mut first, "Cat".into()).unwrap();
+        db.reply(&mut first, "Cat".into(), Uuid::new_v4().to_string())
+            .unwrap();
         let second = db.add("Name?".into(), None, None).unwrap();
         drop(db);
         let mut db = open();
@@ -435,7 +504,9 @@ mod tests {
         assert!(db.history(&second.id).unwrap().is_empty());
         assert!(db.audio(&first).is_err());
         assert!(db.update(&first).is_err());
-        assert!(db.reply(&mut first, "late".into()).is_err());
+        assert!(db
+            .reply(&mut first, "late".into(), Uuid::new_v4().to_string())
+            .is_err());
         assert_eq!(
             db.snapshot().unwrap()["messages"].as_array().unwrap().len(),
             4

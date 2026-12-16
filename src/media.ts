@@ -211,7 +211,31 @@ export class Recorder {
   }
 }
 
-type Sound = { id: string; load: () => Promise<Blob> };
+type Sound = { id: string; load: () => Promise<Blob>; stream?: Segments };
+
+// 一个自动播放项占住队首，句间等待也沿用相同的暂停与打断状态。
+export class Segments {
+  private ready: Blob[] = [];
+  private wake?: () => void;
+  private ended = false;
+  push(part: Blob) {
+    if (this.ended) return;
+    this.ready.push(part);
+    this.wake?.();
+  }
+  finish() {
+    this.ended = true;
+    this.wake?.();
+  }
+  async take() {
+    if (!this.ready.length && !this.ended)
+      await new Promise<void>((resolve) => {
+        this.wake = resolve;
+      });
+    this.wake = undefined;
+    return this.ready.shift();
+  }
+}
 type Playback = Sound & {
   audio?: HTMLAudioElement;
   automatic: boolean;
@@ -237,6 +261,31 @@ export class Player {
     this.next();
   }
 
+  enqueueStream(id: string, stream: Segments) {
+    this.queue.push({ id, stream, load: async () => new Blob() });
+    this.next();
+  }
+
+  toggleStream(id: string) {
+    const item = this.current;
+    if (!item?.stream || item.id !== id) return;
+    item.paused = !item.paused;
+    if (item.paused) item.audio?.pause();
+    else this.resume(item);
+    this.change(
+      item.paused ? null : item.audio && !item.audio.paused ? id : null,
+    );
+  }
+
+  streamState(id: string) {
+    const item = this.current;
+    return item?.stream && item.id === id && item.started
+      ? item.paused
+        ? "继续"
+        : "暂停"
+      : null;
+  }
+
   private next() {
     if (this.current || this.recording || this.hidden) return;
     const sound = this.queue.shift();
@@ -248,11 +297,11 @@ export class Player {
     const item = this.current;
     if (
       item?.id === id &&
-      item.audio &&
-      (rate === undefined || item.audio.playbackRate === rate)
+      (item.audio || item.stream) &&
+      (rate === undefined || item.audio?.playbackRate === rate)
     ) {
       item.paused = !item.paused;
-      if (item.paused) item.audio.pause();
+      if (item.paused) item.audio?.pause();
       else this.resume(item);
       return;
     }
@@ -269,23 +318,43 @@ export class Player {
       paused: false,
     };
     this.current = item;
+    await this.advance(item, rate);
+  }
+  private async advance(item: Playback, rate: number) {
     try {
-      const blob = await item.load();
-      if (this.current !== item) return;
+      const blob = item.stream ? await item.stream.take() : await item.load();
+      if (!blob && this.current === item) {
+        this.stop();
+        this.next();
+        return;
+      }
+      if (this.current !== item || !blob) return;
       const audio = new Audio();
       item.audio = audio;
       audio.onplaying = () => {
-        if (this.current !== item || audio.paused) return;
+        if (this.current !== item || item.audio !== audio || audio.paused)
+          return;
+        if (this.recording || this.hidden || item.paused) {
+          audio.pause();
+          return;
+        }
         item.started = true;
         this.change(item.id);
       };
       audio.onpause = audio.onwaiting = () => {
-        if (this.current === item) this.change(null);
+        if (this.current === item && item.audio === audio) this.change(null);
       };
       audio.onended = () => {
-        if (this.current !== item) return;
-        this.stop();
-        this.next();
+        if (this.current !== item || item.audio !== audio) return;
+        if (item.stream) {
+          URL.revokeObjectURL(audio.src);
+          item.audio = undefined;
+          this.change(null);
+          void this.advance(item, rate);
+        } else {
+          this.stop();
+          this.next();
+        }
       };
       audio.onerror = () => this.failed(item);
       audio.src = URL.createObjectURL(blob);
@@ -329,12 +398,15 @@ export class Player {
     this.recording = recording;
     if (recording) {
       const item = this.current;
+      if (item?.stream && !item.started) {
+        item.audio?.pause();
+        return;
+      }
       if (item?.automatic && !item.started)
         this.queue.unshift({ id: item.id, load: item.load });
       this.stop();
-    } else {
-      this.next();
-    }
+    } else if (this.current) this.resume(this.current);
+    else this.next();
   }
 
   minimize(hidden: boolean) {

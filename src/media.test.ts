@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Player, Recorder, type RecordState } from "./media";
+import { Player, Segments, Recorder, type RecordState } from "./media";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -234,6 +234,73 @@ describe("单播放器", () => {
   });
 
   afterEach(() => player.reset());
+
+  it("刚调用 play 但尚未收到 playing 时，录音先暂停，录完才起播", async () => {
+    const instances: FakeAudio[] = [];
+    vi.stubGlobal(
+      "Audio",
+      class extends FakeAudio {
+        constructor() {
+          super();
+          instances.push(this);
+          this.play.mockImplementation(async () => {
+            this.paused = false;
+          });
+        }
+      },
+    );
+    const parts = new Segments();
+    player.enqueueStream("a", parts);
+    parts.push(new Blob(["audio"]));
+    await vi.waitFor(() => expect(instances[0].play).toHaveBeenCalledOnce());
+    const pending = instances[0];
+    player.block(true);
+    expect(pending.paused).toBe(true);
+    pending.paused = false;
+    pending.onplaying?.();
+    expect(pending.paused).toBe(true);
+    expect(change).not.toHaveBeenCalledWith("a");
+    player.block(false);
+    pending.onplaying?.();
+    expect(change).toHaveBeenLastCalledWith("a");
+  });
+
+  it("句间等待占住队首，录音打断后余句不再续播", async () => {
+    const stream = new Segments();
+    player.enqueueStream("a", stream);
+    player.enqueue("b", load);
+    stream.push(new Blob(["first"]));
+    await vi.waitFor(() => expect(audios).toHaveLength(1));
+    audios[0].onended?.();
+    await Promise.resolve();
+    expect(audios).toHaveLength(1);
+    player.block(true);
+    stream.push(new Blob(["second"]));
+    stream.finish();
+    player.block(false);
+    await vi.waitFor(() => expect(change).toHaveBeenLastCalledWith("b"));
+    expect(audios).toHaveLength(2);
+  });
+
+  it("分句暂停与最小化、删除后忽略迟到片段", async () => {
+    const stream = new Segments();
+    player.enqueueStream("a", stream);
+    stream.push(new Blob(["first"]));
+    await vi.waitFor(() => expect(audios).toHaveLength(1));
+    player.toggleStream("a");
+    player.minimize(true);
+    player.minimize(false);
+    expect(audios[0].paused).toBe(true);
+    player.toggleStream("a");
+    expect(audios[0].paused).toBe(false);
+    audios[0].onended?.();
+    player.remove("a");
+    stream.push(new Blob(["late"]));
+    stream.finish();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(audios).toHaveLength(1);
+  });
 
   it("录音打断当前段，待播放回复依次恢复，最小化时不外放", async () => {
     player.enqueue("a", load);

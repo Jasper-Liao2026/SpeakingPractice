@@ -1,5 +1,7 @@
 //! 云端调用只返回应用需要的结果。凭据、HTTP 错误正文和签名都留在此边界内。
 mod deepseek;
+mod stream;
+pub use stream::ChatEvent;
 mod tencent;
 
 pub use deepseek::{analyze, chat, test, translate};
@@ -78,6 +80,14 @@ fn client() -> Result<Client, String> {
 }
 
 async fn request(builder: RequestBuilder, service: &str) -> Result<Value, String> {
+    send(builder, service)
+        .await?
+        .json()
+        .await
+        .map_err(|_| format!("{service} 返回格式异常，请稍后重试。"))
+}
+
+async fn send(builder: RequestBuilder, service: &str) -> Result<reqwest::Response, String> {
     let network_error = |err: reqwest::Error| {
         if err.is_timeout() {
             format!("{service} 请求超时，请检查网络后重试。")
@@ -89,7 +99,7 @@ async fn request(builder: RequestBuilder, service: &str) -> Result<Value, String
     };
     let response = builder.send().await.map_err(network_error)?;
     match response.status() {
-        StatusCode::OK => response.json().await.map_err(network_error),
+        StatusCode::OK => Ok(response),
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(if service == "DeepSeek" {
             INVALID_KEY
         } else {

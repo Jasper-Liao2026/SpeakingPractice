@@ -42,6 +42,9 @@ fn main() {
             remove,
             audio,
             example,
+            stream_chat,
+            sentence_audio,
+            finish_audio,
             process
         ])
         .run(tauri::generate_context!())

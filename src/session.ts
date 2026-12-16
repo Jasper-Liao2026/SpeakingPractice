@@ -1,5 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
-import { Player, Recorder, type RecordState } from "./media";
+import { Player, Recorder, Segments, type RecordState } from "./media";
 
 type Dimension = { score: number | null; reason: string; invalid?: boolean };
 type Report = {
@@ -204,6 +204,10 @@ export class Session {
       const data = await invoke<Data>("snapshot");
       if (rev !== this.revision) return;
       data.messages.sort((a, b) => a.topic - b.topic);
+      for (const reply of data.messages) {
+        if (reply.parent && this.incoming.get(reply.parent)?.id === reply.id)
+          this.incoming.delete(reply.parent);
+      }
       this.data = data;
       this.ready = true;
       this.change();
@@ -239,12 +243,16 @@ export class Session {
       invoke<Message>("process", { id: m.id, stage }),
     );
   }
-  private speak(m: Message) {
+  private speak(m: Message, autoplay = true) {
     const queue = this.synthesis;
     void this.track(m.id, "synthesize", () =>
       queue.run(async () => {
         await invoke("process", { id: m.id, stage: "synthesize" });
-        if (queue === this.synthesis && m.topic === this.data.settings.topic)
+        if (
+          autoplay &&
+          queue === this.synthesis &&
+          m.topic === this.data.settings.topic
+        )
           this.player.enqueue(m.id, () => sound(m.id));
       }),
     );
@@ -265,6 +273,112 @@ export class Session {
     }
     return m;
   }
+  incoming = new Map<string, Message>();
+  private muted = new Set<string>();
+
+  private async streamChat(m: Message, currentTopic: boolean) {
+    const queue = this.synthesis;
+    const parts = new Segments();
+    let id = "";
+    let expected = 0;
+    let closed = false;
+    let failed = false;
+    const active = () =>
+      currentTopic &&
+      queue === this.synthesis &&
+      !this.muted.has(m.id) &&
+      !this.muted.has(id);
+    type Update = { id: string; delta: string } | { id: string; index: number };
+    const accept = (event: Update) => {
+      const replyId = event.id;
+      if (closed || (id && replyId !== id)) return;
+      if (!id) {
+        id = replyId;
+        this.pending.add(id + "synthesize");
+        if (active()) {
+          this.incoming.set(m.id, {
+            ...m,
+            id,
+            role: "assistant",
+            text: "",
+            parent: m.id,
+            voice: false,
+            audio: false,
+            report: null,
+            scores: null,
+            translation: null,
+            errors: {},
+          });
+        }
+      }
+      if ("delta" in event) {
+        const temp = this.incoming.get(m.id);
+        if (temp && active()) {
+          temp.text += event.delta;
+          this.change();
+        }
+        return;
+      }
+      const { index } = event;
+      if (index !== expected) return;
+      if (expected === 0 && active()) this.player.enqueueStream(id, parts);
+      expected++;
+      void queue.run(async () => {
+        if (failed) return;
+        try {
+          const bytes = await invoke<ArrayBuffer>("sentence_audio", {
+            id,
+            index,
+          });
+          if (active() && !failed)
+            parts.push(new Blob([bytes], { type: "audio/wav" }));
+        } catch {
+          failed = true;
+          parts.finish();
+        }
+      });
+    };
+    try {
+      const reply = await invoke<Message & { sentences: string[] }>(
+        "stream_chat",
+        {
+          id: m.id,
+          progress: new Channel(accept),
+        },
+      );
+      // 命令返回与进度回调可能交错，以最终句单补齐缺失事件。
+      reply.sentences.forEach((_, index) => accept({ id: reply.id, index }));
+      closed = true;
+      if (this.incoming.has(m.id)) this.incoming.set(m.id, reply);
+      void queue.run(async () => {
+        parts.finish();
+        try {
+          await invoke("finish_audio", { id: reply.id, failed });
+        } catch (error) {
+          if (active()) this.warn(error);
+        } finally {
+          await this.refresh();
+          this.pending.delete(reply.id + "synthesize");
+          this.muted.delete(m.id);
+          this.muted.delete(reply.id);
+          this.change();
+        }
+      });
+    } catch (error) {
+      closed = true;
+      failed = true;
+      parts.finish();
+      this.incoming.delete(m.id);
+      if (id) {
+        this.player.remove(id);
+        this.pending.delete(id + "synthesize");
+      }
+      this.muted.delete(m.id);
+      this.muted.delete(id);
+      throw error;
+    }
+  }
+
   private submit(m: Message, confirmedVoice = false) {
     if (confirmedVoice) {
       void this.run(m, "analyze");
@@ -277,13 +391,10 @@ export class Session {
       queue.run(async () => {
         const input = await ready;
         if (!input) return;
-        const reply = await invoke<Message>("process", {
-          id: m.id,
-          stage: "chat",
-        });
-        if (queue === this.chats && m.topic === this.data.settings.topic)
-          this.speak(reply);
-        else void this.run(reply, "synthesize");
+        await this.streamChat(
+          m,
+          queue === this.chats && m.topic === this.data.settings.topic,
+        );
       }),
     );
   }
@@ -310,7 +421,7 @@ export class Session {
       return;
     if (stage === "chat" || stage === "detect" || stage === "transcribe")
       this.submit(m);
-    else if (stage === "synthesize") this.speak(m);
+    else if (stage === "synthesize") this.speak(m, !m.parent);
     else void this.run(m, stage);
   }
   translate(m: Message) {
@@ -319,6 +430,7 @@ export class Session {
   private reset() {
     this.chats = new Serial();
     this.synthesis = new Serial();
+    this.incoming.clear();
     this.player.reset();
     this.recorder.cancel();
   }
@@ -342,6 +454,19 @@ export class Session {
   remove(id: string | null) {
     this.error = "";
     if (id) {
+      if (this.busy(id, "chat") || this.busy(id, "synthesize"))
+        this.muted.add(id);
+      const pending = this.incoming.get(id);
+      if (pending) {
+        this.player.remove(pending.id);
+        this.incoming.delete(id);
+        this.change();
+      }
+      for (const reply of this.data.messages)
+        if (reply.parent === id) {
+          this.player.remove(reply.id);
+          if (this.busy(reply.id, "synthesize")) this.muted.add(reply.id);
+        }
       this.player.remove(id);
       this.player.remove("example" + id);
     } else {

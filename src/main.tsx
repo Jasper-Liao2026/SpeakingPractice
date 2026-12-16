@@ -28,8 +28,12 @@ function App() {
     null,
   );
   const end = useRef<HTMLDivElement>(null);
+  const followLatest = useRef(true);
   const { data, recording, recorder, player, preview } = session;
-  const { messages } = data;
+  const messages = [...data.messages];
+  for (const pending of session.incoming.values()) {
+    if (!messages.some((m) => m.id === pending.id)) messages.push(pending);
+  }
   const topic = data.settings.topic;
   const latest = messages.at(-1);
   const topics = new Map<number, string>();
@@ -54,8 +58,18 @@ function App() {
     };
   }, [session, player, recorder]);
   useEffect(() => {
+    followLatest.current = true;
     end.current?.scrollIntoView({ block: "end" });
-  }, [latest?.id, latest?.audio, topic]);
+    const last = end.current?.parentElement?.querySelector(
+      "article:last-of-type",
+    );
+    if (!last) return;
+    const observer = new ResizeObserver(() => {
+      if (followLatest.current) end.current?.scrollIntoView({ block: "end" });
+    });
+    observer.observe(last);
+    return () => observer.disconnect();
+  }, [latest?.id, topic]);
   useEffect(() => {
     let hold: number | undefined;
     function clear() {
@@ -195,10 +209,15 @@ function App() {
         </div>
         <div
           className="history"
+          onScroll={({ currentTarget: history }) => {
+            followLatest.current =
+              history.scrollHeight - history.clientHeight - history.scrollTop <
+              12;
+          }}
           onContextMenu={(e) => {
             const id = (e.target as HTMLElement).closest<HTMLElement>("article")
               ?.dataset.id;
-            if (id) {
+            if (id && data.messages.some((m) => m.id === id)) {
               e.preventDefault();
               setMenu({
                 id,

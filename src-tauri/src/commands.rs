@@ -1,7 +1,7 @@
 use crate::{
     cloud,
     speech::Speech,
-    store::{Job, Message, Outcome, Store, GONE},
+    store::{Job, Message, Narration, Outcome, Store, GONE},
 };
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -164,6 +164,54 @@ pub async fn example(state: State<'_, App>, id: String) -> Outcome<tauri::ipc::R
     Ok(tauri::ipc::Response::new(wav))
 }
 
+#[tauri::command]
+pub async fn sentence_audio(
+    state: State<'_, App>,
+    id: String,
+    index: usize,
+) -> Outcome<tauri::ipc::Response> {
+    let slot = state.inference[2].clone().lock_owned().await;
+    let text = {
+        let db = state.store()?;
+        let n = db.narrations.get(&id).ok_or(GONE)?;
+        if n.next != index {
+            return Err(GONE.into());
+        }
+        n.sentences.get(index).cloned().ok_or(GONE)?
+    };
+    let speech = state.speech.clone();
+    let wav = offline(move || {
+        let _slot = slot;
+        speech.synthesize(&text)
+    })
+    .await?;
+    let mut db = state.store()?;
+    let n = db.narrations.get_mut(&id).ok_or(GONE)?;
+    if n.next != index {
+        return Err(GONE.into());
+    }
+    n.append(&wav)?;
+    Ok(tauri::ipc::Response::new(wav))
+}
+
+#[tauri::command]
+pub fn finish_audio(state: State<App>, id: String, failed: bool) -> Outcome<()> {
+    let mut db = state.store()?;
+    let mut msg = db.require(&id)?;
+    let n = db.narrations.remove(&id).ok_or(GONE)?;
+    if failed || n.next != n.sentences.len() || n.wav.is_empty() {
+        msg.errors
+            .insert("synthesize".into(), "分句合成未完成，请重试合成。".into());
+    } else if let Err(error) = db.write_audio(&mut msg, &n.wav) {
+        msg.errors.insert("synthesize".into(), error);
+    }
+    db.update(&msg)?;
+    if let Some(error) = msg.errors.get("synthesize") {
+        return Err(error.clone());
+    }
+    Ok(())
+}
+
 enum Output {
     Text(String),
     Report(Value),
@@ -171,7 +219,13 @@ enum Output {
     Detected(bool),
 }
 
-async fn execute(state: &App, msg: &Message, stage: &str) -> Outcome<Output> {
+async fn execute(
+    state: &App,
+    msg: &Message,
+    stage: &str,
+    reply_id: &str,
+    progress: Option<tauri::ipc::Channel<Value>>,
+) -> Outcome<Output> {
     let speech = state.speech.clone();
     let slot = match stage {
         "detect" => Some(state.inference[0].clone().lock_owned().await),
@@ -226,9 +280,25 @@ async fn execute(state: &App, msg: &Message, stage: &str) -> Outcome<Output> {
             let history = state.store()?.history(&msg.id)?;
             if stage == "chat" {
                 let level = state.store()?.settings()?.level;
-                cloud::chat(&level, &history, &msg.text)
-                    .await
-                    .map(Output::Text)
+                cloud::chat(&level, &history, &msg.text, |event| {
+                    let update = match event {
+                        cloud::ChatEvent::Delta(delta) => json!({"id":reply_id,"delta":delta}),
+                        cloud::ChatEvent::Sentence(part) => {
+                            let Ok(mut db) = state.store() else { return };
+                            let Some(n) = db.narrations.get_mut(reply_id) else {
+                                return;
+                            };
+                            let index = n.sentences.len();
+                            n.sentences.push(part);
+                            json!({"id":reply_id,"index":index})
+                        }
+                    };
+                    if let Some(channel) = &progress {
+                        let _ = channel.send(update);
+                    }
+                })
+                .await
+                .map(Output::Text)
             } else {
                 cloud::analyze(&history, &msg.text)
                     .await
@@ -304,15 +374,48 @@ fn merge_scores(previous: &Option<Value>, mut incoming: Value, language: bool) -
 }
 
 #[tauri::command]
-pub async fn process(state: State<'_, App>, id: String, stage: String) -> Outcome<Option<Message>> {
+pub async fn process(state: State<'_, App>, id: String, stage: String) -> Outcome<Value> {
+    if stage == "chat" {
+        return Err(GONE.into());
+    }
+    run_stage(state, id, stage, None).await
+}
+
+#[tauri::command]
+pub async fn stream_chat(
+    state: State<'_, App>,
+    id: String,
+    progress: tauri::ipc::Channel<Value>,
+) -> Outcome<Value> {
+    run_stage(state, id, "chat".into(), Some(progress)).await
+}
+
+async fn run_stage(
+    state: State<'_, App>,
+    id: String,
+    stage: String,
+    progress: Option<tauri::ipc::Channel<Value>>,
+) -> Outcome<Value> {
     let key = (id.clone(), stage.clone());
     let version = Uuid::new_v4();
+    let reply_id = version.to_string();
     let (cancel, stop) = oneshot::channel();
     let msg = {
         let mut db = state.store()?;
         let msg = db.require(&id)?;
         if !eligible(&msg, &stage, db.settings()?.consent) || db.jobs.contains_key(&key) {
             return Err(GONE.into());
+        }
+        if stage == "chat" {
+            db.narrations.insert(
+                reply_id.clone(),
+                Narration {
+                    parent: id.clone(),
+                    sentences: vec![],
+                    next: 0,
+                    wav: vec![],
+                },
+            );
         }
         db.jobs.insert(
             key.clone(),
@@ -326,7 +429,7 @@ pub async fn process(state: State<'_, App>, id: String, stage: String) -> Outcom
     let result = tokio::select! {
         biased;
         _=stop=>return Err(GONE.into()),
-        result=execute(&state,&msg,&stage)=>result,
+        result=execute(&state,&msg,&stage,&reply_id,progress)=>result,
     };
     let mut db = state.store()?;
     if !db.jobs.get(&key).is_some_and(|job| job.version == version) {
@@ -337,6 +440,7 @@ pub async fn process(state: State<'_, App>, id: String, stage: String) -> Outcom
     current.errors.remove(&stage);
     match result {
         Err(error) => {
+            db.narrations.remove(&reply_id);
             current.errors.insert(stage, error.clone());
             db.update(&current)?;
             return Err(error);
@@ -346,7 +450,18 @@ pub async fn process(state: State<'_, App>, id: String, stage: String) -> Outcom
             return Err("未检测到有效人声，请重新录制。".into());
         }
         Ok(Output::Detected(true)) => current.detected = true,
-        Ok(Output::Text(text)) if stage == "chat" => return db.reply(&mut current, text).map(Some),
+        Ok(Output::Text(text)) if stage == "chat" => {
+            let reply = match db.reply(&mut current, text, reply_id.clone()) {
+                Ok(reply) => reply,
+                Err(e) => {
+                    db.narrations.remove(&reply_id);
+                    return Err(e);
+                }
+            };
+            let mut value = json!(reply);
+            value["sentences"] = json!(db.narrations.get(&reply_id).ok_or(GONE)?.sentences);
+            return Ok(value);
+        }
         Ok(Output::Text(text)) if stage == "translate" => current.translation = Some(text),
         Ok(Output::Text(text)) => current.text = text,
         Ok(Output::Audio(bytes)) => db.write_audio(&mut current, &bytes)?,
@@ -358,7 +473,7 @@ pub async fn process(state: State<'_, App>, id: String, stage: String) -> Outcom
         }
     }
     db.update(&current)?;
-    Ok(Some(current))
+    Ok(json!(current))
 }
 #[cfg(test)]
 mod tests {

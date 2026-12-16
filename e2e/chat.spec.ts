@@ -101,6 +101,8 @@ test.beforeEach(async ({ page }) => {
       command: string,
       {
         stage,
+        index,
+        failed,
         id,
         text,
         wav,
@@ -121,7 +123,26 @@ test.beforeEach(async ({ page }) => {
         consent: string | null;
       }> = {},
     ) {
+      if (command === "stream_chat") stage = "chat";
       calls.push(stage ?? command);
+      if (command === "sentence_audio") {
+        mock.timing.synthesis ??= performance.now();
+        if (mock.flow.startsWith("pace") && index === 0)
+          await new Promise((r) => setTimeout(r, 700));
+        if (!mock.flow || (mock.flow === "fail" && index === 1))
+          throw "合成失败";
+        return sample();
+      }
+      if (command === "finish_audio") {
+        const reply = data.messages.find((m) => m.id === id)!;
+        if (failed) {
+          reply.errors.synthesize = "分句合成未完成，请重试合成。";
+          throw reply.errors.synthesize;
+        }
+        reply.audio = true;
+        audio.set(reply.id, sample());
+        return;
+      }
       if (command === "begin_preview") return String(++attempt);
       if (command === "discard_preview") return previews.delete(id!);
       if (command === "preview") {
@@ -187,8 +208,49 @@ test.beforeEach(async ({ page }) => {
       if (stage === "chat") {
         if (m.text === "old") await new Promise((r) => setTimeout(r, 1100));
         if (!data.messages.includes(m)) throw "任务已取消";
+        const sentences = mock.flow.startsWith("pace")
+          ? ["I went there last summer.", "We had a really good time."]
+          : mock.flow
+            ? ["First sentence!", "And the rest"]
+            : ["Reply " + m.text];
+        if (mock.flow) {
+          const replyId = "reply-" + m.id;
+          const notify = progress as unknown as {
+            onmessage: (event: {
+              id: string;
+              index?: number;
+              delta?: string;
+            }) => void;
+          };
+          mock.timing.arrival = performance.now();
+          if (mock.flow === "pace-batch") {
+            notify.onmessage({ id: replyId, delta: "I" });
+            await new Promise((r) => setTimeout(r, 800));
+            notify.onmessage({ id: replyId, delta: sentences[0].slice(1) });
+          } else {
+            notify.onmessage({
+              id: replyId,
+              delta:
+                mock.flow === "pace-all" ? sentences.join(" ") : sentences[0],
+            });
+          }
+          mock.timing.sentence = performance.now();
+          notify.onmessage({ id: replyId, index: 0 });
+          if (mock.flow === "hold" || mock.flow === "break")
+            await events("rest");
+          if (mock.flow === "break") {
+            m.errors.chat = "Mia 的回复中断，内容未完成。请重试回复。";
+            throw m.errors.chat;
+          }
+          if (!data.messages.includes(m)) throw "任务已取消";
+          if (mock.flow !== "pace-all")
+            notify.onmessage({ id: replyId, delta: " " + sentences[1] });
+          notify.onmessage({ id: replyId, index: 1 });
+        }
         m.replied = true;
-        const answer = insert("assistant", "Reply " + m.text, m.topic);
+        const answer = insert("assistant", sentences.join(" "), m.topic);
+        if (mock.flow) answer.id = "reply-" + m.id;
+        Object.assign(answer, { sentences });
         answer.parent = m.id;
         return structuredClone(answer);
       }
@@ -566,4 +628,77 @@ test("确认保存尚未返回时清空，不启动旧语音的对话或评测",
   expect(calls.filter((s) => ["chat", "analyze", "soe"].includes(s))).toEqual(
     [],
   );
+});
+
+for (const voice of [false, true])
+  test(
+    "后文等待首句播放，单气泡回听慢放 " + (voice ? "语音" : "文字"),
+    async ({ page }) => {
+      await page.evaluate(() => {
+        window.mock.flow = "hold";
+      });
+      if (voice) {
+        await stopRecording(page);
+        await page.getByText("确认发送").click();
+      } else {
+        await page.getByRole("textbox").fill("hello");
+        await page.getByRole("textbox").press("Enter");
+      }
+      await expect
+        .poll(() => page.evaluate(() => window.mock.played.length))
+        .toBe(1);
+      await expect(page.locator("article.assistant")).toHaveCount(1);
+      expect(await page.evaluate(() => window.mock.data.messages.length)).toBe(
+        1,
+      );
+      await page.evaluate(() => window.dispatchEvent(new Event("rest")));
+      await expect
+        .poll(() => page.evaluate(() => window.mock.played.length))
+        .toBe(2);
+      await expect(page.locator("article.assistant")).toHaveCount(1);
+      await page.getByText("播放语音", { exact: true }).waitFor();
+      await page.getByText("0.75×").click();
+      await expect
+        .poll(() => page.evaluate(() => window.mock.played))
+        .toEqual([1, 1, 0.75]);
+      await page.getByText("查看全文", { exact: true }).click();
+      await expect(page.locator("article.assistant p")).toHaveText(
+        "First sentence! And the rest",
+      );
+    },
+  );
+
+test("断流不留下残句，后续消息继续，第二句失败只修复本地音频", async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    window.mock.flow = "break";
+  });
+  const box = page.getByRole("textbox");
+  await box.fill("one");
+  await box.press("Enter");
+  await expect
+    .poll(() => page.evaluate(() => window.mock.played.length))
+    .toBe(1);
+  await page.evaluate(() => window.dispatchEvent(new Event("rest")));
+  await expect(page.getByRole("button", { name: "重试回复" })).toBeVisible();
+  await expect(page.locator("article.assistant")).toHaveCount(0);
+  await page.evaluate(() => {
+    window.mock.flow = "fail";
+  });
+  await box.fill("two");
+  await box.press("Enter");
+  await expect(page.locator("article.assistant p")).toHaveText(
+    "First sentence! And the rest",
+  );
+  await expect
+    .poll(() => page.evaluate(() => window.mock.played.length))
+    .toBe(2);
+  await page.getByRole("button", { name: "重试合成" }).click();
+  await expect(page.getByText("0.75×")).toBeVisible();
+  await page.getByText("播放语音", { exact: true }).waitFor();
+  expect(
+    await page.evaluate(() => window.mock.calls.filter((c) => c === "chat")),
+  ).toHaveLength(2);
+  expect(await page.evaluate(() => window.mock.played)).toHaveLength(2);
 });

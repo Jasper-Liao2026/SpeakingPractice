@@ -142,8 +142,18 @@ pub async fn chat(
     level: &str,
     history: &[(String, String)],
     input: &str,
+    progress: impl FnMut(super::ChatEvent),
 ) -> Result<String, String> {
-    complete(messages(&partner(level), history, input)?, false).await
+    let body = json!({
+        "model":MODEL, "messages":messages(&partner(level),history,input)?,
+        "max_tokens":2048, "thinking":{"type":"disabled"}, "stream":true
+    });
+    let builder = client()?
+        .post("https://api.deepseek.com/chat/completions")
+        .bearer_auth(credential("deepseek")?)
+        .json(&body);
+    let response = super::send(builder, "DeepSeek").await?;
+    super::stream::read(response, progress).await
 }
 
 pub async fn translate(text: &str) -> Result<String, String> {
