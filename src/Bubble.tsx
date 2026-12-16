@@ -38,8 +38,14 @@ function Feedback({ session, m }: Props) {
   return (
     <details className="feedback">
       <summary>
-        语法 {language("grammar")} · 结构 {language("structure")} · 发音{" "}
-        {voice("accuracy")} · 流利度 {voice("fluency")}
+        {m.text && !r && !session.busy(m.id, "analyze") && m.errors.analyze ? (
+          "语言评分失败 · 展开查看原因"
+        ) : (
+          <>
+            语法 {language("grammar")} · 结构 {language("structure")}
+          </>
+        )}{" "}
+        · 发音 {voice("accuracy")} · 流利度 {voice("fluency")}
       </summary>
       {m.text && <p>依据转写 · {m.text}</p>}
       {r && (
