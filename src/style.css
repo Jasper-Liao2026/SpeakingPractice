@@ -163,28 +163,31 @@ main {
   gap: 5px;
   padding: 10px 0;
 }
-.partner img {
-  width: 40px;
-  filter: drop-shadow(0 2px 3px #1c343622);
+.partner .avatar {
+  width: 48px;
+  height: 48px;
+  filter: drop-shadow(0 2px 3px #0002);
 }
 .wave {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  width: 68px;
-  height: 24px;
-  padding-inline: 11px;
-  background: linear-gradient(#f3f6f5, #e8efed);
-  box-shadow: inset 0 0 0 1px #274c4a0f;
+  width: 80px;
+  height: 28px;
+  padding-inline: 13px;
+  background: #111;
   border-radius: 999px;
 }
 .wave i {
   width: 2px;
   border-radius: 999px;
-  background: #395f5d;
+  background: white;
   transform: scaleY(0.45);
 }
 @media (prefers-reduced-motion: no-preference) {
+  .eyes {
+    transition: transform 90ms ease-out;
+  }
   .talking i {
     animation: speak 1s ease-in-out infinite;
   }

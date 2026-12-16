@@ -14,7 +14,7 @@ import { TitleBar } from "./TitleBar";
 import { Session } from "./session";
 import { Settings } from "./Settings";
 import { Bubble } from "./Bubble";
-import avatar from "./avatar.svg";
+import { Avatar } from "./Avatar";
 import "./style.css";
 
 function App() {
@@ -176,7 +176,7 @@ function App() {
       </nav>
       <main aria-label="聊天框" tabIndex={-1} inert={settings}>
         <div className="partner">
-          <img src={avatar} alt="Mia" />
+          <Avatar />
           <div
             className={"wave" + (playMia ? " talking" : "")}
             aria-label={playMia ? "Mia 正在说话" : "Mia"}
