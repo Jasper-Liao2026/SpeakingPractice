@@ -91,12 +91,18 @@ export function Bubble({ session, m }: Props) {
   const playing = session.active === m.id;
   const english = session.data.settings.english;
   const streaming = session.player.streamState(m.id);
+  const reveal = session.reveals.get(m.id);
   const fallback = ai && !m.audio && !session.busy(m.id, "synthesize");
-  const shown = !ai || open || fallback || english ? m.text : "";
+  const shown =
+    !ai || open || fallback
+      ? m.text
+      : english
+        ? (reveal?.visible ?? m.text)
+        : "";
   const fullControl = ai &&
     m.text &&
     !fallback &&
-    !english && (
+    (!english || (reveal && !open)) && (
       <button onClick={() => setOpen(!open)}>
         {open ? "收起" : "查看全文"}
       </button>

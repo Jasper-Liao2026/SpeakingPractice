@@ -1,3 +1,4 @@
+import { CharacterReveal } from "./reveal";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { Player, Recorder, Segments, type RecordState } from "./media";
 
@@ -207,6 +208,7 @@ export class Session {
       for (const reply of data.messages) {
         if (reply.parent && this.incoming.get(reply.parent)?.id === reply.id)
           this.incoming.delete(reply.parent);
+        if (reply.errors.synthesize) this.stopReveal(reply.id);
       }
       this.data = data;
       this.ready = true;
@@ -274,6 +276,16 @@ export class Session {
     return m;
   }
   incoming = new Map<string, Message>();
+  reveals = new Map<string, CharacterReveal>();
+
+  private stopReveal(id: string) {
+    this.reveals.get(id)?.cancel();
+    this.reveals.delete(id);
+  }
+  clearReveals() {
+    for (const reveal of this.reveals.values()) reveal.cancel();
+    this.reveals.clear();
+  }
   private muted = new Set<string>();
 
   private async streamChat(m: Message, currentTopic: boolean) {
@@ -296,6 +308,12 @@ export class Session {
         id = replyId;
         this.pending.add(id + "synthesize");
         if (active()) {
+          if (this.data.settings.english) {
+            this.reveals.set(
+              id,
+              new CharacterReveal(this.change, () => this.stopReveal(id)),
+            );
+          }
           this.incoming.set(m.id, {
             ...m,
             id,
@@ -315,6 +333,7 @@ export class Session {
         const temp = this.incoming.get(m.id);
         if (temp && active()) {
           temp.text += event.delta;
+          this.reveals.get(id)?.update(temp.text);
           this.change();
         }
         return;
@@ -348,7 +367,9 @@ export class Session {
       );
       // 命令返回与进度回调可能交错，以最终句单补齐缺失事件。
       reply.sentences.forEach((_, index) => accept({ id: reply.id, index }));
+      this.reveals.get(reply.id)?.update(reply.text, true);
       closed = true;
+      // 直到快照接管前保留同一气泡，避免展开状态和已显示的词被重置。
       if (this.incoming.has(m.id)) this.incoming.set(m.id, reply);
       void queue.run(async () => {
         parts.finish();
@@ -370,6 +391,7 @@ export class Session {
       parts.finish();
       this.incoming.delete(m.id);
       if (id) {
+        this.stopReveal(id);
         this.player.remove(id);
         this.pending.delete(id + "synthesize");
       }
@@ -430,6 +452,7 @@ export class Session {
   private reset() {
     this.chats = new Serial();
     this.synthesis = new Serial();
+    this.clearReveals();
     this.incoming.clear();
     this.player.reset();
     this.recorder.cancel();
@@ -443,6 +466,7 @@ export class Session {
           secretId,
         });
         if (action === "topic") this.reset();
+        if (action === "english" && value === "false") this.clearReveals();
         if (greeting) this.speak(greeting);
       } finally {
         await this.refresh();
@@ -454,10 +478,12 @@ export class Session {
   remove(id: string | null) {
     this.error = "";
     if (id) {
+      this.stopReveal(id);
       if (this.busy(id, "chat") || this.busy(id, "synthesize"))
         this.muted.add(id);
       const pending = this.incoming.get(id);
       if (pending) {
+        this.stopReveal(pending.id);
         this.player.remove(pending.id);
         this.incoming.delete(id);
         this.change();

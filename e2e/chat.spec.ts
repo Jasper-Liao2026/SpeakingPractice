@@ -702,3 +702,91 @@ test("断流不留下残句，后续消息继续，第二句失败只修复本�
   ).toHaveLength(2);
   expect(await page.evaluate(() => window.mock.played)).toHaveLength(2);
 });
+
+for (const mode of ["pace-all", "pace-batch"])
+  test("英文逐字符显示独立于语音 " + mode, async ({ page }) => {
+    await page.evaluate((mode) => {
+      const { mock } = window;
+      mock.flow = mode;
+      mock.data.settings.english = true;
+      const timing = mock.timing;
+      new MutationObserver(() => {
+        const text = document.querySelector("article.assistant p")?.textContent;
+        if (!text) return;
+        if (
+          [
+            "I",
+            "I w",
+            "I we",
+            "I wen",
+            "I went",
+            "I went there last summer. We had a really good time.",
+          ].includes(text)
+        )
+          timing[text] ??= performance.now();
+      }).observe(document.body, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+      });
+    }, mode);
+    await page.getByText("重新开始话题").click();
+    const box = page.getByRole("textbox");
+    await box.fill("Travel");
+    await box.press("Enter");
+    const english = page.locator("article.assistant p");
+    await expect(english).toBeVisible();
+    const bubble = page.locator("article.assistant");
+    await bubble.getByRole("button", { name: "暂停" }).click();
+    const paused = await english.innerText();
+    await expect(english).not.toHaveText(paused);
+    await bubble.getByText("0.75×").click();
+    await expect(english).toHaveText(
+      "I went there last summer. We had a really good time.",
+    );
+    const timing = await page.evaluate(() => window.mock.timing);
+    console.log(
+      mode,
+      Object.fromEntries(
+        Object.entries(timing).map(([k, v]) => [
+          k,
+          Math.round(v - timing.arrival),
+        ]),
+      ),
+    );
+    expect(timing.I - timing.arrival).toBeLessThan(280);
+    expect(timing.synthesis - timing.sentence).toBeLessThan(250);
+    expect(timing.playing).toBeLessThan(
+      timing["I went there last summer. We had a really good time."],
+    );
+    for (const [before, after] of [
+      ["I w", "I we"],
+      ["I we", "I wen"],
+      ["I wen", "I went"],
+    ]) {
+      expect(timing[after] - timing[before]).toBeGreaterThan(20);
+    }
+  });
+
+test("隐藏时手动查看本条，后文自动补齐", async ({ page }) => {
+  await page.evaluate(() => {
+    window.mock.flow = "hold";
+  });
+  const box = page.getByRole("textbox");
+  await box.fill("One");
+  await box.press("Enter");
+  const bubble = page.locator("article.assistant").first();
+  await expect(bubble.getByText("查看全文")).toBeVisible();
+  await expect(bubble.locator("p")).toHaveCount(0);
+  await bubble.getByText("查看全文").click();
+  await expect(bubble.locator("p")).toHaveText("First sentence!");
+  await page.evaluate(() => window.dispatchEvent(new Event("rest")));
+  await expect(bubble.locator("p")).toHaveText("First sentence! And the rest");
+  await page.evaluate(() => {
+    window.mock.flow = "next";
+  });
+  await box.fill("Two");
+  await box.press("Enter");
+  await expect(page.locator("article.assistant")).toHaveCount(2);
+  await expect(page.locator("article.assistant p")).toHaveCount(1);
+});

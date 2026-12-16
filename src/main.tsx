@@ -53,6 +53,7 @@ function App() {
     visibility();
     return () => {
       document.removeEventListener("visibilitychange", visibility);
+      session.clearReveals();
       recorder.dispose();
       player.reset();
     };
