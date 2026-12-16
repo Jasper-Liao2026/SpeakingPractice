@@ -87,23 +87,19 @@ function recognizer() {
 
   return (wav) => {
     const samples = readSamples(wav)
-    // Whisper 每次最多处理 30 秒。优先在静音处分段，跳过长静音。
-    const groups = []
-    for (const segment of detect(samples)) {
-      const last = groups.at(-1)
-      if (last && segment.end - last.start < 28 * sampleRate) {
-        last.end = segment.end
-      } else {
-        groups.push(segment)
-      }
-    }
-    const words = groups.map(({ start, end }) => {
+    // VAD 在停顿处分段，单段最长 24 秒，低于 Whisper 的 30 秒上限。
+    const segments = detect(samples)
+    const words = []
+    for (const [index, { start, end }] of segments.entries()) {
       const stream = asr.createStream()
       stream.acceptWaveform({ samples: samples.subarray(start, end), sampleRate })
       asr.decode(stream)
-      return asr.getResult(stream).text.trim()
-    })
-    return Buffer.from(words.join(' ').trim())
+      const text = asr.getResult(stream).text.trim()
+      if (!text) continue
+      words.push(text)
+      if (index + 1 < segments.length) writeFrame(Buffer.from(words.join(' ')), true)
+    }
+    return Buffer.from(words.join(' '))
   }
 }
 
@@ -132,6 +128,16 @@ function createEngine(mode) {
   return (wav) => Buffer.from([Number(detect(readSamples(wav)).length > 0)])
 }
 
+// 长度最高位标记中间结果。同步写出，避免下一段推理阻塞进度通知。
+const { writeSync } = require('node:fs')
+function writeFrame(result, partial = false) {
+  const frame = Buffer.allocUnsafe(4 + result.length)
+  frame.writeUInt32LE(result.length + (partial ? 0x80000000 : 0))
+  result.copy(frame, 4)
+  let offset = 0
+  while (offset < frame.length) offset += writeSync(1, frame, offset, frame.length - offset)
+}
+
 const infer = createEngine(process.argv[2])
 let pending = Buffer.alloc(0)
 process.stdin.on('data', (part) => {
@@ -142,8 +148,5 @@ process.stdin.on('data', (part) => {
   // 宿主收到完整答复后才会写入下一个请求。
   const result = infer(pending.subarray(4))
   pending = Buffer.alloc(0)
-  const prefix = Buffer.alloc(4)
-  prefix.writeUInt32LE(result.length)
-  process.stdout.write(prefix)
-  process.stdout.write(result)
+  writeFrame(result)
 })
