@@ -1,0 +1,308 @@
+{
+  "commit": "f0266f0c6478d33434ba53b3b4f3f3339d573d52",
+  "os": {
+    "Caption": "Microsoft Windows 11 家庭版 中文版",
+    "Version": "10.0.26300",
+    "OSArchitecture": "64 位"
+  },
+  "cpu": "AMD Ryzen 7 8845HS w/ Radeon 780M Graphics     ",
+  "node": "v24.15.0",
+  "rust": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "tauri": "2.13.1",
+  "msi": null,
+  "limits": {
+    "cold": 3,
+    "absoluteMs": 100,
+    "warm": 10,
+    "rule": "max",
+    "relative": 0.1
+  },
+  "files": [
+    {
+      "path": "package-lock.json",
+      "bytes": 135687,
+      "sha256": "7CFDB1DCCA49FCC3F5A213E15C5F5D6225E959EB0C0F6B75B6770392FA3FB807"
+    },
+    {
+      "path": "src-tauri/Cargo.lock",
+      "bytes": 117736,
+      "sha256": "DB619C226D79C3D1C469FA307D44A87A31D0FE63AAA899863556391780B64F01"
+    },
+    {
+      "path": "scripts/benchmark-reply.cjs",
+      "bytes": 5903,
+      "sha256": "C9697A40E3BE30E6334679D230D2898151D2516C49535C29AEC8FEB4B05DB74B"
+    },
+    {
+      "path": "src-tauri/target/character-reveal/release/speaking-practice.exe",
+      "bytes": 27054801,
+      "sha256": "F0CE15F2204F54557EE75689AEDB9C8D13AA137A4AE0DFE2B2EC1D0D4E263E69"
+    },
+    {
+      "path": "src-tauri/target/character-reveal/release/WebView2Loader.dll",
+      "bytes": 160880,
+      "sha256": "86545B66CDB0603BC26B626FB9AD610CB6E71F28D468F5EA66DF23B03DDA96D5"
+    },
+    {
+      "path": "src-tauri/speech/base.en-decoder.int8.onnx",
+      "bytes": 130669978,
+      "sha256": "F7162AD6DB2DBEF16CFAEAA7F945B9D7DD9C1B8D472F6ACA82F2273D185E4D41"
+    },
+    {
+      "path": "src-tauri/speech/base.en-encoder.int8.onnx",
+      "bytes": 29120534,
+      "sha256": "EF6B936F4C9B1D90A3B68634B60C4ED8576B26172B33C2535EC0E933C9EDB823"
+    },
+    {
+      "path": "src-tauri/speech/base.en-tokens.txt",
+      "bytes": 835554,
+      "sha256": "306CD27F03C1A714ECA7108E03D66B7DC042ABE8C258B44C199A7ED9838DD930"
+    },
+    {
+      "path": "src-tauri/speech/espeak-ng-data/en_dict",
+      "bytes": 166944,
+      "sha256": "71BD330BA8A2E3E8076E631508208EF49449D6147C17B7BD2B4B1E1468292E35"
+    },
+    {
+      "path": "src-tauri/speech/espeak-ng-data/intonations",
+      "bytes": 2040,
+      "sha256": "3F8AF65FD3EDA9759A10F021D61361C120871F463515229C925995C7F90918CC"
+    },
+    {
+      "path": "src-tauri/speech/espeak-ng-data/lang/gmw/en",
+      "bytes": 140,
+      "sha256": "4605D5330801DE3641C6E366D15F129EA1F5FFBCE8722642ABA01ACE07AB9C83"
+    },
+    {
+      "path": "src-tauri/speech/espeak-ng-data/lang/gmw/en-US",
+      "bytes": 257,
+      "sha256": "41534C2A22DF5DD4F1052FF9E1A33A3EA7BFF5A26B5C02BDAD5BA8DDB7524704"
+    },
+    {
+      "path": "src-tauri/speech/espeak-ng-data/phondata",
+      "bytes": 550424,
+      "sha256": "4E0288957874029A8C3C9F41A8F517AD4BF18127046DECBDD4B9D1D6807CE3A3"
+    },
+    {
+      "path": "src-tauri/speech/espeak-ng-data/phonindex",
+      "bytes": 39074,
+      "sha256": "3CA7B8FA3B42624E4B0F152707E7A39245FCE569AA99EA47C055D9E622FCF0C4"
+    },
+    {
+      "path": "src-tauri/speech/espeak-ng-data/phontab",
+      "bytes": 55796,
+      "sha256": "886F3FA402CB0BA73D483AA8AD000AF47A6B7CC06293C75A97913FBA68A530F6"
+    },
+    {
+      "path": "src-tauri/speech/licenses/eSpeak.txt",
+      "bytes": 35147,
+      "sha256": "8CEB4B9EE5ADEDDE47B31E975C1D90C73AD27B6B165A1DCD80C7C545EB65B903"
+    },
+    {
+      "path": "src-tauri/speech/licenses/Kokoro.txt",
+      "bytes": 11358,
+      "sha256": "CFC7749B96F63BD31C3C42B5C471BF756814053E847C10F3EB003417BC523D30"
+    },
+    {
+      "path": "src-tauri/speech/licenses/Node.txt",
+      "bytes": 156926,
+      "sha256": "4573185D56580DA2B890BA34A85A409257640F1C5632EADE4300137266194D18"
+    },
+    {
+      "path": "src-tauri/speech/licenses/ONNXRuntime.txt",
+      "bytes": 1073,
+      "sha256": "2F07C72751AED99790B8A4869CF2311DF85A860B22DED05FA22803587A48922C"
+    },
+    {
+      "path": "src-tauri/speech/licenses/ONNXRuntimeNotices.txt",
+      "bytes": 326866,
+      "sha256": "E9E90971A8E75A9A8AC0C6412E29C1202D079998389915AA485F46C816C3B4CC"
+    },
+    {
+      "path": "src-tauri/speech/licenses/Piper.txt",
+      "bytes": 1071,
+      "sha256": "13746D509D74E55EA2265FBEF204BB7CDBF84A8315B0207E988326CB54387028"
+    },
+    {
+      "path": "src-tauri/speech/licenses/Sherpa.txt",
+      "bytes": 11358,
+      "sha256": "CFC7749B96F63BD31C3C42B5C471BF756814053E847C10F3EB003417BC523D30"
+    },
+    {
+      "path": "src-tauri/speech/licenses/Silero.txt",
+      "bytes": 1075,
+      "sha256": "2E63E9A38B6E8FC0C7BC37CE174CACA1862870856C6DAF5697CFB785E925520B"
+    },
+    {
+      "path": "src-tauri/speech/licenses/Sources.txt",
+      "bytes": 637,
+      "sha256": "1E78829BDDB12703E1079A4F615E3F6C774D54F15FEB7587695DE29AFD1C0A40"
+    },
+    {
+      "path": "src-tauri/speech/licenses/Whisper.txt",
+      "bytes": 1063,
+      "sha256": "B5D65A59060E68C4FF940E1EDDFA6F94B2D68FDF58ED7F4DD57721C997E35E9D"
+    },
+    {
+      "path": "src-tauri/speech/model.int8.onnx",
+      "bytes": 114202993,
+      "sha256": "75635EA3B85A32D00094DCDD61A258ABA87C160F7C264C304A7B3AE9D734195E"
+    },
+    {
+      "path": "src-tauri/speech/node.exe",
+      "bytes": 91694408,
+      "sha256": "3331E1FFE19874215472217C5E94F5A0C6D8E18C4AC7111D3937AA0AD5E9B4A5"
+    },
+    {
+      "path": "src-tauri/speech/sherpa-onnx-node/addon-static-import.js",
+      "bytes": 2208,
+      "sha256": "4E1CDABAB1DC22ECFF6882EA642ABA56C6E03C543DD366E684AE5B853DD5F1B6"
+    },
+    {
+      "path": "src-tauri/speech/sherpa-onnx-node/addon.js",
+      "bytes": 2760,
+      "sha256": "CCDFDD81775611BB1B4DE2F30FC22A987F9D6936B280C91B6A0C597E02F3C839"
+    },
+    {
+      "path": "src-tauri/speech/sherpa-onnx-node/audio-tagg.js",
+      "bytes": 1285,
+      "sha256": "4F38DEACB6FD0DDDC6ADB717F54F515079A2BB8C7C077D45A4F59D7ED88664A5"
+    },
+    {
+      "path": "src-tauri/speech/sherpa-onnx-node/keyword-spotter.js",
+      "bytes": 1531,
+      "sha256": "543D204B8D087A4C69CC3CBAECEF0938ACD382D00901642BCC989844F6F75540"
+    },
+    {
+      "path": "src-tauri/speech/sherpa-onnx-node/non-streaming-asr.js",
+      "bytes": 3574,
+      "sha256": "E1FD04BD0BCCF76FB3CBDAEB66224DE9C104BCBC9B46ADECBEA69B361DCF8ECB"
+    },
+    {
+      "path": "src-tauri/speech/sherpa-onnx-node/non-streaming-speaker-diarization.js",
+      "bytes": 1064,
+      "sha256": "84F1A3B2485270B153CB65E3FE7905F4799A43F0928DE7FA05B62A864994B6B0"
+    },
+    {
+      "path": "src-tauri/speech/sherpa-onnx-node/non-streaming-speech-denoiser.js",
+      "bytes": 901,
+      "sha256": "DABAF02253BBF4DD38DD36BA43281607EB07449CDCEADCB6A97651EDB0187C42"
+    },
+    {
+      "path": "src-tauri/speech/sherpa-onnx-node/non-streaming-tts.js",
+      "bytes": 3086,
+      "sha256": "428023C63CBCC5C29B64BA382371F193079A99B69EFFDFC65A5ACD2FE0BEBDC0"
+    },
+    {
+      "path": "src-tauri/speech/sherpa-onnx-node/online-speech-denoiser.js",
+      "bytes": 1196,
+      "sha256": "B3AC969E10CAA423F25D380F8F98FFCD8F366D4B7F8F8FDE72E6538D34E140F9"
+    },
+    {
+      "path": "src-tauri/speech/sherpa-onnx-node/package.json",
+      "bytes": 1683,
+      "sha256": "F96B0975A63308928EA68E9112D02D58D57EFA5C35980FFB2AE355DF4F79D3D4"
+    },
+    {
+      "path": "src-tauri/speech/sherpa-onnx-node/punctuation.js",
+      "bytes": 1102,
+      "sha256": "4F07CCCA15F2BE6565FFB4E320ABEB634873AA19ACB3B44030C664D7331D5724"
+    },
+    {
+      "path": "src-tauri/speech/sherpa-onnx-node/README.md",
+      "bytes": 343,
+      "sha256": "5706568EAAC6A98CE8C7DA76C5676086010B68254D0A0C307B742CB6357AFB0B"
+    },
+    {
+      "path": "src-tauri/speech/sherpa-onnx-node/sherpa-onnx.js",
+      "bytes": 1939,
+      "sha256": "2BAB0FA54ECA7C225B736F1A94E8F3BAFDF8330E14A8C9DA60DBA72C75CEB4DE"
+    },
+    {
+      "path": "src-tauri/speech/sherpa-onnx-node/speaker-identification.js",
+      "bytes": 3716,
+      "sha256": "45396D4123911D83E4BB683D872B7533F70B7BD655374AC7C4A1946BD4A0F973"
+    },
+    {
+      "path": "src-tauri/speech/sherpa-onnx-node/spoken-language-identification.js",
+      "bytes": 1014,
+      "sha256": "D35F40114A7084A2BA4B0B0633C42D9161E5D3F133371A12531B8B61B452D6A5"
+    },
+    {
+      "path": "src-tauri/speech/sherpa-onnx-node/streaming-asr.js",
+      "bytes": 2914,
+      "sha256": "2F240AD000219D0AB45AFD6C7EFBE534E0378E7FD92090FED5FE47B57A323D3B"
+    },
+    {
+      "path": "src-tauri/speech/sherpa-onnx-node/types.js",
+      "bytes": 20944,
+      "sha256": "66691C530D79C6916CE21EE4FD5E163117CA694A7959E6B545FFD1E444E2CBEE"
+    },
+    {
+      "path": "src-tauri/speech/sherpa-onnx-node/vad.js",
+      "bytes": 2879,
+      "sha256": "4CA5E25966EF0878BB9F2388DD4C344B393F71E767DC5597C7DC6A4AF3814EED"
+    },
+    {
+      "path": "src-tauri/speech/sherpa-onnx-win-x64/index.js",
+      "bytes": 49,
+      "sha256": "B6DB53E997183EE97DD3F565AC0CAEA4D98F8F8D931C22BA91E0986700F760BC"
+    },
+    {
+      "path": "src-tauri/speech/sherpa-onnx-win-x64/onnxruntime_providers_shared.dll",
+      "bytes": 104960,
+      "sha256": "FFC0D2B1C177B70A08E9ED01BCFA86C822B6B1B45CFA8DDF0D672D05B7ADB900"
+    },
+    {
+      "path": "src-tauri/speech/sherpa-onnx-win-x64/onnxruntime.dll",
+      "bytes": 15099904,
+      "sha256": "102E19D55820D7609BB6DEB67074A0A6CBFABB6BE474B9B3013022B1459B71C7"
+    },
+    {
+      "path": "src-tauri/speech/sherpa-onnx-win-x64/package.json",
+      "bytes": 1453,
+      "sha256": "8363D857BEE0CAAD3D4B53EA80D7F0D0EF3AB10DDDB5F9E2A4CB1DBC43A4681E"
+    },
+    {
+      "path": "src-tauri/speech/sherpa-onnx-win-x64/README.md",
+      "bytes": 97,
+      "sha256": "33CC04186235622D194A4BFE157E50DFA5F99079CEED97D19ACE4CB54067D2ED"
+    },
+    {
+      "path": "src-tauri/speech/sherpa-onnx-win-x64/sherpa-onnx-c-api.dll",
+      "bytes": 4447744,
+      "sha256": "223B81795E6C03D888F48893F422398EEFCD4DF65872EF65BF46E996301FE33A"
+    },
+    {
+      "path": "src-tauri/speech/sherpa-onnx-win-x64/sherpa-onnx-cxx-api.dll",
+      "bytes": 237056,
+      "sha256": "4B856C1226B1364DC0D7E7AC5072D1FEA5351F67C047E6404EB1040B67E432A0"
+    },
+    {
+      "path": "src-tauri/speech/sherpa-onnx-win-x64/sherpa-onnx.node",
+      "bytes": 657408,
+      "sha256": "65C14139DBDFC38B633F5430F699C392058D81E723EF5F7442B9D4360058066E"
+    },
+    {
+      "path": "src-tauri/speech/silero_vad.onnx",
+      "bytes": 643854,
+      "sha256": "9E2449E1087496D8D4CABA907F23E0BD3F78D91FA552479BB9C23AC09CBB1FD6"
+    },
+    {
+      "path": "src-tauri/speech/speech-worker.cjs",
+      "bytes": 4926,
+      "sha256": "F4F3A05D1945B226E63382C1EEA7682AB1B27A259D264D0AF8E30B58A3D7E59C"
+    },
+    {
+      "path": "src-tauri/speech/tokens.txt",
+      "bytes": 687,
+      "sha256": "6EBB6BB288F20F3AE8D004D3C2CA27697DA27C037D75E81A60E2A6A663F95425"
+    },
+    {
+      "path": "src-tauri/speech/voices.bin",
+      "bytes": 28200960,
+      "sha256": "1C5A5B983D3D50D8586D437A51F3FAA2DA7919CE76A013C081E65671A3447C29"
+    }
+  ]
+}

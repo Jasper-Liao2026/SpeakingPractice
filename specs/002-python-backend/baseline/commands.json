@@ -1,0 +1,483 @@
+[
+  {
+    "args": {},
+    "command": "snapshot",
+    "result": {
+      "deepseek": true,
+      "messages": [],
+      "pendingCleanup": false,
+      "settings": {
+        "consent": null,
+        "english": false,
+        "greeted": false,
+        "level": "B1",
+        "topic": 1
+      },
+      "soe": true
+    }
+  },
+  {
+    "args": {
+      "action": "test",
+      "secretId": "",
+      "value": ""
+    },
+    "command": "configure",
+    "result": {
+      "audio": false,
+      "consent": null,
+      "detected": false,
+      "errors": {},
+      "id": "uuid-1",
+      "parent": null,
+      "replied": false,
+      "report": null,
+      "role": "assistant",
+      "scores": null,
+      "seconds": 0.0,
+      "text": "Hi, I'm Mia! I just got back from a walk. How's your day going?",
+      "topic": 1,
+      "translation": null,
+      "voice": false
+    }
+  },
+  {
+    "args": {
+      "action": "test",
+      "secretId": "",
+      "value": ""
+    },
+    "command": "configure",
+    "result": null
+  },
+  {
+    "args": {
+      "action": "unknown",
+      "secretId": "",
+      "value": ""
+    },
+    "command": "configure",
+    "error": "设置项无效。"
+  },
+  {
+    "args": {
+      "action": "enable",
+      "secretId": "",
+      "value": ""
+    },
+    "command": "configure",
+    "result": null
+  },
+  {
+    "args": {},
+    "command": "snapshot",
+    "result": {
+      "deepseek": true,
+      "messages": [
+        {
+          "audio": false,
+          "consent": null,
+          "detected": false,
+          "errors": {},
+          "id": "uuid-1",
+          "parent": null,
+          "replied": false,
+          "report": null,
+          "role": "assistant",
+          "scores": null,
+          "seconds": 0.0,
+          "text": "Hi, I'm Mia! I just got back from a walk. How's your day going?",
+          "topic": 1,
+          "translation": null,
+          "voice": false
+        }
+      ],
+      "pendingCleanup": false,
+      "settings": {
+        "consent": "uuid-2",
+        "english": false,
+        "greeted": true,
+        "level": "B1",
+        "topic": 1
+      },
+      "soe": true
+    }
+  },
+  {
+    "args": {},
+    "command": "begin_preview",
+    "result": "uuid-3"
+  },
+  {
+    "args": {},
+    "command": "begin_preview",
+    "result": "uuid-4"
+  },
+  {
+    "args": {
+      "id": "uuid-3"
+    },
+    "command": "discard_preview",
+    "result": null
+  },
+  {
+    "args": {
+      "id": "uuid-4",
+      "progress": "Channel",
+      "wav": "16000.wav"
+    },
+    "command": "preview",
+    "events": [
+      "I go"
+    ],
+    "result": "I go shopping."
+  },
+  {
+    "args": {
+      "consent": "uuid-2",
+      "id": "uuid-4"
+    },
+    "command": "confirm_preview",
+    "result": {
+      "audio": true,
+      "consent": "uuid-2",
+      "detected": true,
+      "errors": {},
+      "id": "uuid-5",
+      "parent": null,
+      "replied": false,
+      "report": null,
+      "role": "user",
+      "scores": null,
+      "seconds": 0.1,
+      "text": "I go shopping.",
+      "topic": 1,
+      "translation": null,
+      "voice": true
+    }
+  },
+  {
+    "args": {
+      "consent": null,
+      "id": "uuid-4"
+    },
+    "command": "confirm_preview",
+    "error": "任务已取消"
+  },
+  {
+    "args": {
+      "id": "uuid-5",
+      "stage": "analyze"
+    },
+    "command": "process",
+    "result": {
+      "audio": true,
+      "consent": "uuid-2",
+      "detected": true,
+      "errors": {},
+      "id": "uuid-5",
+      "parent": null,
+      "replied": false,
+      "report": {
+        "badIssues": false,
+        "grammar": {
+          "reason": "示例",
+          "score": 0
+        },
+        "issues": [],
+        "partial": true,
+        "rewrite": "I went shopping.",
+        "structure": {
+          "invalid": true,
+          "reason": "示例",
+          "score": null
+        }
+      },
+      "role": "user",
+      "scores": null,
+      "seconds": 0.1,
+      "text": "I go shopping.",
+      "topic": 1,
+      "translation": null,
+      "voice": true
+    }
+  },
+  {
+    "args": {
+      "id": "uuid-5",
+      "stage": "soe"
+    },
+    "command": "process",
+    "result": {
+      "audio": true,
+      "consent": "uuid-2",
+      "detected": true,
+      "errors": {},
+      "id": "uuid-5",
+      "parent": null,
+      "replied": false,
+      "report": {
+        "badIssues": false,
+        "grammar": {
+          "reason": "示例",
+          "score": 0
+        },
+        "issues": [],
+        "partial": true,
+        "rewrite": "I went shopping.",
+        "structure": {
+          "invalid": true,
+          "reason": "示例",
+          "score": null
+        }
+      },
+      "role": "user",
+      "scores": {
+        "accuracy": 0,
+        "fluency": null
+      },
+      "seconds": 0.1,
+      "text": "I go shopping.",
+      "topic": 1,
+      "translation": null,
+      "voice": true
+    }
+  },
+  {
+    "args": {
+      "action": "disable",
+      "secretId": "",
+      "value": ""
+    },
+    "command": "configure",
+    "result": null
+  },
+  {
+    "args": {
+      "id": "uuid-5",
+      "stage": "soe"
+    },
+    "command": "process",
+    "error": "任务已取消"
+  },
+  {
+    "args": {
+      "id": "uuid-5"
+    },
+    "command": "audio",
+    "result": {
+      "bytes": 3244,
+      "wav": "16000.wav"
+    }
+  },
+  {
+    "args": {
+      "id": "uuid-5"
+    },
+    "command": "example",
+    "result": {
+      "bytes": 4844,
+      "wav": "24000.wav"
+    }
+  },
+  {
+    "args": {
+      "text": " "
+    },
+    "command": "add",
+    "error": "请输入有效消息，长文本请分段发送。"
+  },
+  {
+    "args": {
+      "text": "今天过得怎么样？"
+    },
+    "command": "add",
+    "result": {
+      "audio": false,
+      "consent": null,
+      "detected": false,
+      "errors": {},
+      "id": "uuid-6",
+      "parent": null,
+      "replied": false,
+      "report": null,
+      "role": "user",
+      "scores": null,
+      "seconds": 0.0,
+      "text": "今天过得怎么样？",
+      "topic": 1,
+      "translation": null,
+      "voice": false
+    }
+  },
+  {
+    "args": {
+      "id": "uuid-6",
+      "progress": "Channel"
+    },
+    "command": "stream_chat",
+    "events": [
+      {
+        "delta": "Pretty ",
+        "id": "uuid-7"
+      },
+      {
+        "delta": "good!",
+        "id": "uuid-7"
+      },
+      {
+        "id": "uuid-7",
+        "index": 0
+      }
+    ],
+    "result": {
+      "audio": false,
+      "consent": null,
+      "detected": false,
+      "errors": {},
+      "id": "uuid-7",
+      "parent": "uuid-6",
+      "replied": false,
+      "report": null,
+      "role": "assistant",
+      "scores": null,
+      "seconds": 0.0,
+      "sentences": [
+        "Pretty good!"
+      ],
+      "text": "Pretty good!",
+      "topic": 1,
+      "translation": null,
+      "voice": false
+    }
+  },
+  {
+    "args": {
+      "id": "uuid-7",
+      "index": 0
+    },
+    "command": "sentence_audio",
+    "result": {
+      "bytes": 4844,
+      "wav": "24000.wav"
+    }
+  },
+  {
+    "args": {
+      "id": "uuid-7",
+      "index": 0
+    },
+    "command": "sentence_audio",
+    "error": "任务已取消"
+  },
+  {
+    "args": {
+      "failed": false,
+      "id": "uuid-7"
+    },
+    "command": "finish_audio",
+    "result": null
+  },
+  {
+    "args": {
+      "id": "uuid-6"
+    },
+    "command": "remove",
+    "result": null
+  },
+  {
+    "args": {
+      "action": "topic",
+      "secretId": "",
+      "value": ""
+    },
+    "command": "configure",
+    "result": null
+  },
+  {
+    "args": {},
+    "command": "snapshot",
+    "result": {
+      "deepseek": true,
+      "messages": [
+        {
+          "audio": false,
+          "consent": null,
+          "detected": false,
+          "errors": {},
+          "id": "uuid-1",
+          "parent": null,
+          "replied": false,
+          "report": null,
+          "role": "assistant",
+          "scores": null,
+          "seconds": 0.0,
+          "text": "Hi, I'm Mia! I just got back from a walk. How's your day going?",
+          "topic": 1,
+          "translation": null,
+          "voice": false
+        },
+        {
+          "audio": true,
+          "consent": "uuid-2",
+          "detected": true,
+          "errors": {},
+          "id": "uuid-5",
+          "parent": null,
+          "replied": false,
+          "report": {
+            "badIssues": false,
+            "grammar": {
+              "reason": "示例",
+              "score": 0
+            },
+            "issues": [],
+            "partial": true,
+            "rewrite": "I went shopping.",
+            "structure": {
+              "invalid": true,
+              "reason": "示例",
+              "score": null
+            }
+          },
+          "role": "user",
+          "scores": {
+            "accuracy": 0,
+            "fluency": null
+          },
+          "seconds": 0.1,
+          "text": "I go shopping.",
+          "topic": 1,
+          "translation": null,
+          "voice": true
+        },
+        {
+          "audio": true,
+          "consent": null,
+          "detected": false,
+          "errors": {},
+          "id": "uuid-7",
+          "parent": "uuid-6",
+          "replied": false,
+          "report": null,
+          "role": "assistant",
+          "scores": null,
+          "seconds": 0.0,
+          "text": "Pretty good!",
+          "topic": 1,
+          "translation": null,
+          "voice": false
+        }
+      ],
+      "pendingCleanup": false,
+      "settings": {
+        "consent": null,
+        "english": false,
+        "greeted": true,
+        "level": "B1",
+        "topic": 2
+      },
+      "soe": true
+    }
+  }
+]

@@ -1,0 +1,716 @@
+{
+  "platform": "Windows_NT 10.0.26300",
+  "cpu": "AMD Ryzen 7 8845HS w/ Radeon 780M Graphics     ",
+  "memoryGiB": 31,
+  "edge": "159.0.4402.72",
+  "model": "Kokoro v1.0 INT8 af_heart CPU 4 threads",
+  "samples": [
+    {
+      "name": "A",
+      "sentences": [
+        "That sounds great!",
+        "I went there last summer.",
+        "What did you like most about it?"
+      ],
+      "at": [
+        250,
+        620,
+        1100
+      ]
+    },
+    {
+      "name": "B",
+      "sentences": [
+        "Wow!",
+        "I love hiking in the mountains."
+      ],
+      "at": [
+        250,
+        1600
+      ]
+    },
+    {
+      "name": "C",
+      "sentences": [
+        "That sounds great!"
+      ],
+      "at": [
+        250
+      ]
+    }
+  ],
+  "runs": [
+    {
+      "sample": "A",
+      "mode": "whole",
+      "round": 0,
+      "arrivals": [
+        255,
+        628,
+        1108
+      ],
+      "first": 8223,
+      "segments": [
+        {
+          "arrived": 1108,
+          "requested": 1108,
+          "ready": 8167,
+          "compute": 7049,
+          "duration": 3838,
+          "rtf": 1.836,
+          "playing": 8223,
+          "ended": 12104
+        }
+      ]
+    },
+    {
+      "sample": "A",
+      "mode": "whole",
+      "round": 1,
+      "arrivals": [
+        251,
+        623,
+        1104
+      ],
+      "first": 5475,
+      "segments": [
+        {
+          "arrived": 1104,
+          "requested": 1104,
+          "ready": 5463,
+          "compute": 4351,
+          "duration": 3844,
+          "rtf": 1.132,
+          "playing": 5475,
+          "ended": 9377
+        }
+      ]
+    },
+    {
+      "sample": "A",
+      "mode": "whole",
+      "round": 2,
+      "arrivals": [
+        257,
+        631,
+        1112
+      ],
+      "first": 5218,
+      "segments": [
+        {
+          "arrived": 1112,
+          "requested": 1112,
+          "ready": 5207,
+          "compute": 4087,
+          "duration": 3844,
+          "rtf": 1.063,
+          "playing": 5218,
+          "ended": 9118
+        }
+      ]
+    },
+    {
+      "sample": "A",
+      "mode": "whole",
+      "round": 3,
+      "arrivals": [
+        258,
+        627,
+        1109
+      ],
+      "first": 5398,
+      "segments": [
+        {
+          "arrived": 1109,
+          "requested": 1109,
+          "ready": 5385,
+          "compute": 4270,
+          "duration": 3844,
+          "rtf": 1.111,
+          "playing": 5398,
+          "ended": 9299
+        }
+      ]
+    },
+    {
+      "sample": "A",
+      "mode": "split",
+      "round": 0,
+      "arrivals": [
+        255,
+        626,
+        1106
+      ],
+      "first": 2912,
+      "segments": [
+        {
+          "arrived": 255,
+          "requested": 255,
+          "ready": 2901,
+          "compute": 2643,
+          "duration": 1112,
+          "rtf": 2.376,
+          "playing": 2912,
+          "ended": 4073
+        },
+        {
+          "arrived": 626,
+          "requested": 2901,
+          "ready": 4309,
+          "compute": 1404,
+          "duration": 1266,
+          "rtf": 1.109,
+          "playing": 4319,
+          "ended": 5640,
+          "wait": 236,
+          "gap": 246
+        },
+        {
+          "arrived": 1106,
+          "requested": 4309,
+          "ready": 5938,
+          "compute": 1613,
+          "duration": 1465,
+          "rtf": 1.101,
+          "playing": 5949,
+          "ended": 7470,
+          "wait": 298,
+          "gap": 309
+        }
+      ]
+    },
+    {
+      "sample": "A",
+      "mode": "split",
+      "round": 1,
+      "arrivals": [
+        256,
+        630,
+        1113
+      ],
+      "first": 1560,
+      "segments": [
+        {
+          "arrived": 256,
+          "requested": 256,
+          "ready": 1548,
+          "compute": 1288,
+          "duration": 1110,
+          "rtf": 1.161,
+          "playing": 1560,
+          "ended": 2721
+        },
+        {
+          "arrived": 630,
+          "requested": 1549,
+          "ready": 2976,
+          "compute": 1423,
+          "duration": 1266,
+          "rtf": 1.124,
+          "playing": 2987,
+          "ended": 4308,
+          "wait": 255,
+          "gap": 266
+        },
+        {
+          "arrived": 1113,
+          "requested": 2977,
+          "ready": 4647,
+          "compute": 1667,
+          "duration": 1465,
+          "rtf": 1.138,
+          "playing": 4656,
+          "ended": 6177,
+          "wait": 339,
+          "gap": 348
+        }
+      ]
+    },
+    {
+      "sample": "A",
+      "mode": "split",
+      "round": 2,
+      "arrivals": [
+        251,
+        626,
+        1110
+      ],
+      "first": 1549,
+      "segments": [
+        {
+          "arrived": 251,
+          "requested": 251,
+          "ready": 1539,
+          "compute": 1284,
+          "duration": 1110,
+          "rtf": 1.157,
+          "playing": 1549,
+          "ended": 2710
+        },
+        {
+          "arrived": 626,
+          "requested": 1539,
+          "ready": 2998,
+          "compute": 1456,
+          "duration": 1266,
+          "rtf": 1.15,
+          "playing": 3011,
+          "ended": 4332,
+          "wait": 288,
+          "gap": 301
+        },
+        {
+          "arrived": 1110,
+          "requested": 2999,
+          "ready": 4584,
+          "compute": 1582,
+          "duration": 1465,
+          "rtf": 1.08,
+          "playing": 4594,
+          "ended": 6115,
+          "wait": 252,
+          "gap": 262
+        }
+      ]
+    },
+    {
+      "sample": "A",
+      "mode": "split",
+      "round": 3,
+      "arrivals": [
+        265,
+        622,
+        1106
+      ],
+      "first": 1557,
+      "segments": [
+        {
+          "arrived": 265,
+          "requested": 265,
+          "ready": 1546,
+          "compute": 1278,
+          "duration": 1110,
+          "rtf": 1.152,
+          "playing": 1557,
+          "ended": 2718
+        },
+        {
+          "arrived": 622,
+          "requested": 1546,
+          "ready": 2881,
+          "compute": 1332,
+          "duration": 1266,
+          "rtf": 1.052,
+          "playing": 2889,
+          "ended": 4210,
+          "wait": 163,
+          "gap": 171
+        },
+        {
+          "arrived": 1106,
+          "requested": 2881,
+          "ready": 4328,
+          "compute": 1444,
+          "duration": 1465,
+          "rtf": 0.986,
+          "playing": 4338,
+          "ended": 5858,
+          "wait": 118,
+          "gap": 128
+        }
+      ]
+    },
+    {
+      "sample": "B",
+      "mode": "whole",
+      "round": 0,
+      "arrivals": [
+        252,
+        1609
+      ],
+      "first": 5197,
+      "segments": [
+        {
+          "arrived": 1609,
+          "requested": 1609,
+          "ready": 5188,
+          "compute": 3575,
+          "duration": 2329,
+          "rtf": 1.535,
+          "playing": 5197,
+          "ended": 7578
+        }
+      ]
+    },
+    {
+      "sample": "B",
+      "mode": "whole",
+      "round": 1,
+      "arrivals": [
+        251,
+        1614
+      ],
+      "first": 4205,
+      "segments": [
+        {
+          "arrived": 1614,
+          "requested": 1614,
+          "ready": 4195,
+          "compute": 2577,
+          "duration": 2329,
+          "rtf": 1.106,
+          "playing": 4205,
+          "ended": 6586
+        }
+      ]
+    },
+    {
+      "sample": "B",
+      "mode": "whole",
+      "round": 2,
+      "arrivals": [
+        260,
+        1614
+      ],
+      "first": 4240,
+      "segments": [
+        {
+          "arrived": 1614,
+          "requested": 1614,
+          "ready": 4231,
+          "compute": 2613,
+          "duration": 2334,
+          "rtf": 1.119,
+          "playing": 4240,
+          "ended": 6622
+        }
+      ]
+    },
+    {
+      "sample": "B",
+      "mode": "whole",
+      "round": 3,
+      "arrivals": [
+        259,
+        1615
+      ],
+      "first": 4280,
+      "segments": [
+        {
+          "arrived": 1615,
+          "requested": 1615,
+          "ready": 4271,
+          "compute": 2652,
+          "duration": 2330,
+          "rtf": 1.138,
+          "playing": 4280,
+          "ended": 6661
+        }
+      ]
+    },
+    {
+      "sample": "B",
+      "mode": "split",
+      "round": 0,
+      "arrivals": [
+        258,
+        1601
+      ],
+      "first": 2295,
+      "segments": [
+        {
+          "arrived": 258,
+          "requested": 258,
+          "ready": 2287,
+          "compute": 2027,
+          "duration": 612,
+          "rtf": 3.315,
+          "playing": 2295,
+          "ended": 2955
+        },
+        {
+          "arrived": 1601,
+          "requested": 2287,
+          "ready": 3923,
+          "compute": 1633,
+          "duration": 1718,
+          "rtf": 0.951,
+          "playing": 3931,
+          "ended": 5692,
+          "wait": 968,
+          "gap": 976
+        }
+      ]
+    },
+    {
+      "sample": "B",
+      "mode": "split",
+      "round": 1,
+      "arrivals": [
+        252,
+        1601
+      ],
+      "first": 1202,
+      "segments": [
+        {
+          "arrived": 252,
+          "requested": 252,
+          "ready": 1195,
+          "compute": 941,
+          "duration": 607,
+          "rtf": 1.55,
+          "playing": 1202,
+          "ended": 1863
+        },
+        {
+          "arrived": 1601,
+          "requested": 1601,
+          "ready": 3237,
+          "compute": 1632,
+          "duration": 1718,
+          "rtf": 0.95,
+          "playing": 3246,
+          "ended": 5006,
+          "wait": 1374,
+          "gap": 1383
+        }
+      ]
+    },
+    {
+      "sample": "B",
+      "mode": "split",
+      "round": 2,
+      "arrivals": [
+        264,
+        1602
+      ],
+      "first": 1218,
+      "segments": [
+        {
+          "arrived": 264,
+          "requested": 264,
+          "ready": 1211,
+          "compute": 944,
+          "duration": 613,
+          "rtf": 1.54,
+          "playing": 1218,
+          "ended": 1878
+        },
+        {
+          "arrived": 1602,
+          "requested": 1602,
+          "ready": 3236,
+          "compute": 1631,
+          "duration": 1719,
+          "rtf": 0.949,
+          "playing": 3245,
+          "ended": 5006,
+          "wait": 1358,
+          "gap": 1367
+        }
+      ]
+    },
+    {
+      "sample": "B",
+      "mode": "split",
+      "round": 3,
+      "arrivals": [
+        253,
+        1600
+      ],
+      "first": 1194,
+      "segments": [
+        {
+          "arrived": 253,
+          "requested": 253,
+          "ready": 1187,
+          "compute": 932,
+          "duration": 612,
+          "rtf": 1.524,
+          "playing": 1194,
+          "ended": 1855
+        },
+        {
+          "arrived": 1600,
+          "requested": 1600,
+          "ready": 3258,
+          "compute": 1653,
+          "duration": 1719,
+          "rtf": 0.962,
+          "playing": 3266,
+          "ended": 5027,
+          "wait": 1403,
+          "gap": 1411
+        }
+      ]
+    },
+    {
+      "sample": "C",
+      "mode": "whole",
+      "round": 0,
+      "arrivals": [
+        252
+      ],
+      "first": 2464,
+      "segments": [
+        {
+          "arrived": 252,
+          "requested": 252,
+          "ready": 2457,
+          "compute": 2201,
+          "duration": 1112,
+          "rtf": 1.979,
+          "playing": 2464,
+          "ended": 3626
+        }
+      ]
+    },
+    {
+      "sample": "C",
+      "mode": "whole",
+      "round": 1,
+      "arrivals": [
+        261
+      ],
+      "first": 1490,
+      "segments": [
+        {
+          "arrived": 261,
+          "requested": 261,
+          "ready": 1482,
+          "compute": 1218,
+          "duration": 1110,
+          "rtf": 1.098,
+          "playing": 1490,
+          "ended": 2651
+        }
+      ]
+    },
+    {
+      "sample": "C",
+      "mode": "whole",
+      "round": 2,
+      "arrivals": [
+        253
+      ],
+      "first": 1617,
+      "segments": [
+        {
+          "arrived": 253,
+          "requested": 253,
+          "ready": 1607,
+          "compute": 1350,
+          "duration": 1110,
+          "rtf": 1.217,
+          "playing": 1617,
+          "ended": 2779
+        }
+      ]
+    },
+    {
+      "sample": "C",
+      "mode": "whole",
+      "round": 3,
+      "arrivals": [
+        254
+      ],
+      "first": 1599,
+      "segments": [
+        {
+          "arrived": 254,
+          "requested": 254,
+          "ready": 1589,
+          "compute": 1332,
+          "duration": 1110,
+          "rtf": 1.2,
+          "playing": 1599,
+          "ended": 2760
+        }
+      ]
+    },
+    {
+      "sample": "C",
+      "mode": "split",
+      "round": 0,
+      "arrivals": [
+        255
+      ],
+      "first": 2912,
+      "segments": [
+        {
+          "arrived": 255,
+          "requested": 255,
+          "ready": 2904,
+          "compute": 2647,
+          "duration": 1112,
+          "rtf": 2.38,
+          "playing": 2912,
+          "ended": 4073
+        }
+      ]
+    },
+    {
+      "sample": "C",
+      "mode": "split",
+      "round": 1,
+      "arrivals": [
+        264
+      ],
+      "first": 1512,
+      "segments": [
+        {
+          "arrived": 264,
+          "requested": 264,
+          "ready": 1503,
+          "compute": 1236,
+          "duration": 1110,
+          "rtf": 1.114,
+          "playing": 1512,
+          "ended": 2673
+        }
+      ]
+    },
+    {
+      "sample": "C",
+      "mode": "split",
+      "round": 2,
+      "arrivals": [
+        264
+      ],
+      "first": 1520,
+      "segments": [
+        {
+          "arrived": 264,
+          "requested": 264,
+          "ready": 1511,
+          "compute": 1245,
+          "duration": 1112,
+          "rtf": 1.119,
+          "playing": 1520,
+          "ended": 2680
+        }
+      ]
+    },
+    {
+      "sample": "C",
+      "mode": "split",
+      "round": 3,
+      "arrivals": [
+        260
+      ],
+      "first": 1541,
+      "segments": [
+        {
+          "arrived": 260,
+          "requested": 260,
+          "ready": 1533,
+          "compute": 1269,
+          "duration": 1110,
+          "rtf": 1.143,
+          "playing": 1541,
+          "ended": 2702
+        }
+      ]
+    }
+  ]
+}
