@@ -1,6 +1,6 @@
 # 001 · Windows 11 首版开发任务与验收
 
-依据 [需求规格](spec.md)、[技术方案](plan.md) 和 [界面原型](../../prototype/index.html)。**首版完成 18 / 21 项，另有[语音预览更新](update-voice-preview.md)完成 5 / 6 项。** 先完成只配置 DeepSeek 就能使用的对话，再接入可选发音评测。
+依据 [需求规格](spec.md)、[技术方案](plan.md) 和 [界面原型](../../prototype/index.html)。**首版完成 18 / 21 项。** 语音预览、评分、分句播放和逐字符显示的后续进度见 [001 更新计划](update-voice-preview.md)。[002 · Python 后端迁移](../002-python-backend/tasks.md) 独立跟踪，不改变本页的实测结论。
 
 使用 Tauri 2、React、TypeScript、Rust 和 SQLite。首版直接管理对话上下文，暂不引入 LangChain、LangGraph 或跨话题长期记忆。内置模型的具体版本以 T003 实测为准。
 

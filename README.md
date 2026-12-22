@@ -2,6 +2,8 @@
 
 面向 Windows 11 x64 的英语练习桌面应用。与 Mia 在同一聊天框交替使用中英文文字和英语录音，回听回复、查看翻译和逐条口语反馈。当前为本地测试版，真实云端联调进度见[开发任务与验收记录](specs/001-voice-chat/tasks.md)。[需求规格](specs/001-voice-chat/spec.md) · [技术方案](specs/001-voice-chat/plan.md)
 
+[001 · 语音练习更新进度](specs/001-voice-chat/update-voice-preview.md) · [002 · Python 后端迁移计划（待实现）](specs/002-python-backend/tasks.md)
+
 ## 安装与练习
 
 运行构建得到的 `SpeakingPractice_0.1.0_x64_zh-CN.msi`。安装包内含语音模型和运行库，系统需有 WebView2。首次进入「练习设置」选择水平并验证个人 DeepSeek API Key。对话、语言评分和按需翻译会将必要文字发给 DeepSeek，可能分别计费。
