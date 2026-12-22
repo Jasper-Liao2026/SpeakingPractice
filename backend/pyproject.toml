@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools==84.2.1", "wheel==0.48.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "speaking-practice"
+version = "0.1.0"
+description = "SpeakingPractice 本地后端"
+requires-python = ">=3.12,<3.13"
+dependencies = ["numpy==2.2.6", "sherpa-onnx==1.12.36"]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff", "mypy", "build", "pyinstaller"]
+
+[tool.setuptools.packages.find]
+include = ["speaking_practice*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.mypy]
+check_untyped_defs = true
+
+[[tool.mypy.overrides]]
+module = "sherpa_onnx.*"
+ignore_missing_imports = true

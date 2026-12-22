@@ -7,3 +7,11 @@ src-tauri/speech/
 *.log
 test-results/
 playwright-report/
+backend/.venv/
+backend/build/
+backend/dist/
+*.egg-info/
+__pycache__/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
