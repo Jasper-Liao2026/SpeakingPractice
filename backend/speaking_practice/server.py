@@ -1,0 +1,262 @@
+"""T004 私有管道。事件循环独占请求表，阻塞读写分属两个线程。"""
+
+import asyncio
+import json
+from collections import deque
+from dataclasses import dataclass, field
+from itertools import count
+from pathlib import Path
+from typing import BinaryIO
+from uuid import UUID
+
+from .commands import Rejected, Sandbox
+from .protocol import MAX_BLOCK, Frame, encode, read_frame
+
+HELLO = {
+    "build": "sandbox-1",
+    "capabilities": ["binary", "cancel", "progress", "vault"],
+}
+VAULT_START = 1 << 31
+MAX_REQUESTS = 64
+MAX_INPUT = 1_920_044
+MAX_OUTPUT = 128 << 20
+
+
+def _check(condition: bool) -> None:
+    if not condition:
+        raise ValueError("管道协议不兼容")
+
+
+def _write(stream: BinaryIO, frame: Frame) -> None:
+    data = memoryview(encode(frame))
+    while data:
+        sent = stream.write(data)
+        if not sent:
+            raise BrokenPipeError
+        data = data[sent:]
+    stream.flush()
+
+
+class Writer:
+    """各命令等待本帧发送成功再推进序号，控制帧可越过其他命令的二进制块。"""
+
+    def __init__(self) -> None:
+        self.counter = count()
+        self.queue: asyncio.PriorityQueue[
+            tuple[int, int, Frame, asyncio.Future[None]]
+        ] = asyncio.PriorityQueue(MAX_REQUESTS + 1)
+
+    async def send(self, frame: Frame) -> None:
+        sent = asyncio.get_running_loop().create_future()
+        self.queue.put_nowait(
+            (int(frame.kind == "chunk"), next(self.counter), frame, sent)
+        )
+        await sent
+
+    async def run(self, stream: BinaryIO) -> None:
+        while True:
+            _, _, frame, sent = await self.queue.get()
+            await asyncio.to_thread(_write, stream, frame)
+            if not sent.done():
+                sent.set_result(None)
+
+
+@dataclass
+class Call:
+    first: Frame
+    writer: Writer
+    remaining: int
+    body: bytearray = field(default_factory=bytearray)
+    next_chunk: int = 1
+    next_reply: int = 0
+    cancelled: bool = False
+    task: asyncio.Task[None] | None = None
+    interruptible: bool = False
+
+    def check_active(self) -> None:
+        if self.cancelled:
+            raise Rejected()
+
+    async def send(
+        self, kind: str, data: dict[str, object], block: bytes = b""
+    ) -> None:
+        self.interruptible = False
+        head = self.first
+        await self.writer.send(
+            Frame(
+                head.generation,
+                head.request,
+                head.operation,
+                kind,
+                self.next_reply,
+                data,
+                block,
+            )
+        )
+        self.next_reply += 1
+
+    async def progress(self, value: object) -> None:
+        self.check_active()
+        await self.send("progress", {"value": value})
+        self.check_active()
+        self.interruptible = True
+
+    async def execute(self, commands: Sandbox) -> None:
+        try:
+            self.check_active()
+            self.interruptible = True
+            args = self.first.data["args"]
+            assert isinstance(args, dict)
+            result = await commands.dispatch(
+                self.first.operation, args, bytes(self.body), self.progress
+            )
+            self.interruptible = False
+            self.body.clear()
+            await self.finish(result)
+        except Rejected as error:
+            await self.send("error", {"code": error.code})
+        except asyncio.CancelledError:
+            if not self.cancelled:
+                raise
+            await self.send("error", {"code": "cancelled"})
+        except Exception:  # noqa: BLE001 业务异常禁止把原始请求或异常正文带入应答。
+            await self.send("error", {"code": "internal"})
+
+    async def finish(self, value: object) -> None:
+        if isinstance(value, bytes):
+            payload, fmt = value, "wav"
+        else:
+            payload = json.dumps(value, ensure_ascii=False, allow_nan=False).encode()
+            fmt = "json"
+        if len(payload) > MAX_OUTPUT:
+            raise Rejected("internal")
+        for start in range(0, len(payload), MAX_BLOCK):
+            self.check_active()
+            await self.send("chunk", {}, payload[start : start + MAX_BLOCK])
+        self.check_active()
+        await self.send("success", {"bytes": len(payload), "format": fmt})
+
+
+class Server:
+    def __init__(self, hello: Frame):
+        self.writer = Writer()
+        self.generation = hello.generation
+        self.latest = hello.request
+        self.next_vault = count(VAULT_START)
+        self.vault: dict[int, asyncio.Future[bool]] = {}
+        self.pending: dict[int, Call] = {}
+        self.discarded: deque[tuple[int, str]] = deque(maxlen=MAX_REQUESTS)
+        self.commands = Sandbox(self.configured)
+
+    async def configured(self, slot: str) -> bool:
+        _check(slot in ("deepseek", "soe") and len(self.vault) < MAX_REQUESTS)
+        key = next(self.next_vault)
+        future = self.vault[key] = asyncio.get_running_loop().create_future()
+        await self.writer.send(
+            Frame(self.generation, key, "configured", "vault", 0, {"slot": slot})
+        )
+        return await future
+
+    def accept(self, frame: Frame, group: asyncio.TaskGroup) -> None:
+        _check(frame.generation == self.generation)
+        key, op = frame.request, frame.operation
+        if frame.kind != "chunk":
+            _check(not frame.seq and not frame.payload)
+        if frame.kind == "vault_result":
+            _check(key in self.vault and op == "configured")
+            value = frame.data.get("value")
+            if not isinstance(value, bool) or len(frame.data) != 1:
+                raise ValueError("凭据状态异常")
+            waiter = self.vault.pop(key)
+            if not waiter.done():
+                waiter.set_result(value)
+            return
+        if frame.kind == "request":
+            _check(self.latest < key < VAULT_START and op != "hello")
+            _check(len(self.pending) < MAX_REQUESTS)
+            size = request_size(frame)
+            self.latest = key
+            call = self.pending[key] = Call(frame, self.writer, size)
+        elif frame.kind == "chunk":
+            _check(not frame.data and bool(frame.payload))
+            if (key, op) in self.discarded:
+                return
+            call = self.pending[key]
+            _check(call.first.operation == op and frame.seq == call.next_chunk)
+            _check(len(frame.payload) <= call.remaining)
+            call.next_chunk += 1
+            call.remaining -= len(frame.payload)
+            call.body.extend(frame.payload)
+        elif frame.kind == "cancel":
+            _check(key <= self.latest and not frame.data)
+            if key not in self.pending:
+                return
+            call = self.pending[key]
+            _check(call.first.operation == op)
+            if call.cancelled:
+                return
+            call.cancelled = True
+            if call.remaining:
+                self.discarded.append((key, op))
+                call.body.clear()
+            if call.task:
+                if call.interruptible:
+                    call.task.cancel()
+                return
+        else:
+            raise ValueError("不支持的输入帧")
+        if not call.remaining or call.cancelled:
+            call.task = group.create_task(self._run(call))
+
+    async def _run(self, call: Call) -> None:
+        try:
+            await call.execute(self.commands)
+        finally:
+            self.pending.pop(call.first.request)
+
+    async def serve(self, hello: Frame, source: BinaryIO, sink: BinaryIO) -> None:
+        async with asyncio.TaskGroup() as group:
+            writer = group.create_task(self.writer.run(sink))
+            await Call(hello, self.writer, 0).finish(HELLO)
+            while (frame := await asyncio.to_thread(read_frame, source)) is not None:
+                self.accept(frame, group)
+            for call in self.pending.values():
+                if call.task:
+                    call.cancelled = False  # 退出时停止写帧，不再发送取消应答。
+                    call.task.cancel()
+            writer.cancel()
+
+
+def request_size(frame: Frame) -> int:
+    _check(
+        set(frame.data) == {"args", "bytes"} and isinstance(frame.data["args"], dict)
+    )
+    size = frame.data["bytes"]
+    if type(size) is not int or not 0 <= size <= MAX_INPUT:
+        raise ValueError("请求长度错误")
+    _check((frame.operation == "preview") == (size > 0))
+    return size
+
+
+def handshake(hello: Frame) -> None:
+    _check(hello.kind == "request" and hello.operation == "hello")
+    _check(
+        hello.request < VAULT_START and str(UUID(hello.generation)) == hello.generation
+    )
+    _check(not hello.seq and not hello.payload and request_size(hello) == 0)
+    args = hello.data["args"]
+    assert isinstance(args, dict)
+    _check(set(args) == {"build", "capabilities", "root", "models"})
+    _check(all(args[k] == value for k, value in HELLO.items()))
+    for name in ("root", "models"):
+        _check(isinstance(args[name], str))
+        folder = Path(args[name])
+        _check(folder.is_absolute() and folder.is_dir())
+
+
+def run(source: BinaryIO, sink: BinaryIO) -> None:
+    hello = read_frame(source)
+    if hello is None:
+        raise EOFError
+    handshake(hello)
+    asyncio.run(Server(hello).serve(hello, source, sink))

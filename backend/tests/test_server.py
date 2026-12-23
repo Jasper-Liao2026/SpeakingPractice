@@ -1,0 +1,241 @@
+"""验证分帧和异步请求调度，不加载正式程序、语音模型或账号。"""
+
+import asyncio
+import json
+from dataclasses import replace
+from pathlib import Path
+from types import TracebackType
+from typing import Any, Self
+from uuid import uuid4
+
+import pytest
+
+from speaking_practice.protocol import MAX_BLOCK, Frame
+from speaking_practice.server import HELLO, MAX_INPUT, VAULT_START, Server, handshake
+
+BASE = Path(__file__).resolve().parents[2] / "specs/002-python-backend/baseline"
+
+
+def start(root: Path) -> Frame:
+    args = {**HELLO, "root": str(root), "models": str(root)}
+    return Frame(str(uuid4()), 1, "hello", "request", 0, {"args": args, "bytes": 0})
+
+
+class Client:
+    """在事件循环内模拟宿主，主动控制读取进度和取消时机。"""
+
+    def __init__(self, root: Path):
+        self.hello = start(root)
+        self.server = Server(self.hello)
+        self.group = asyncio.TaskGroup()
+        self.last = 1
+        self.last_vault = VAULT_START - 1
+
+    async def __aenter__(self) -> Self:
+        await self.group.__aenter__()
+        return self
+
+    async def __aexit__(
+        self,
+        tp: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        await self.group.__aexit__(tp, exc, tb)
+
+    def input(self, frame: Frame) -> None:
+        self.server.accept(frame, self.group)
+
+    def request(self, operation: str, args: dict[str, Any], size: int = 0) -> Frame:
+        self.last += 1
+        frame = Frame(
+            self.hello.generation,
+            self.last,
+            operation,
+            "request",
+            0,
+            {"args": args, "bytes": size},
+        )
+        self.input(frame)
+        return frame
+
+    async def next(self) -> Frame:
+        async with asyncio.timeout(3):
+            while True:
+                _, _, frame, sent = await self.server.writer.queue.get()
+                sent.set_result(None)
+                assert frame.generation == self.hello.generation
+                if frame.kind != "vault":
+                    return frame
+                assert frame.request > self.last_vault
+                self.last_vault = frame.request
+                assert frame.operation == "configured"
+                assert frame.data["slot"] in ("deepseek", "soe")
+                self.input(replace(frame, kind="vault_result", data={"value": True}))
+
+    async def result(self, request: Frame) -> dict[str, Any]:
+        events = []
+        chunks = bytearray()
+        seq = 0
+        while True:
+            item = await self.next()
+            assert (item.request, item.operation, item.seq) == (
+                request.request,
+                request.operation,
+                seq,
+            )
+            seq += 1
+            match item.kind:
+                case "progress":
+                    assert not chunks
+                    events.append(item.data["value"])
+                case "chunk":
+                    assert 0 < len(item.payload) <= MAX_BLOCK
+                    chunks.extend(item.payload)
+                case "error":
+                    return {"error": item.data["code"]}
+                case "success":
+                    assert item.data["bytes"] == len(chunks)
+                    content = (
+                        bytes(chunks)
+                        if item.data["format"] == "wav"
+                        else json.loads(chunks)
+                    )
+                    return {"result": content, "events": events}
+                case _:
+                    pytest.fail("非预期应答")
+
+    async def send(self, command: str, args: dict[str, Any], blob: bytes = b"") -> Any:
+        request = self.request(command, args, len(blob))
+        for i in range(0, len(blob), MAX_BLOCK):
+            self.input(
+                replace(
+                    request,
+                    kind="chunk",
+                    data={},
+                    seq=i // MAX_BLOCK + 1,
+                    payload=blob[i : i + MAX_BLOCK],
+                )
+            )
+        return await self.result(request)
+
+
+def test_large_data_and_explicit_clear(tmp_path: Path) -> None:
+    async def exercise() -> None:
+        async with Client(tmp_path) as client:
+            for _ in range(21):
+                await client.send("add", {"text": "练习" * 2300})
+            assert await client.send("remove", {}) == {"error": "invalid"}
+            assert len((await client.send("snapshot", {}))["result"]["messages"]) == 21
+            draft = (await client.send("begin_preview", {}))["result"]
+            blob = bytearray((BASE / "16000.wav").read_bytes())
+            blob.extend(bytes(MAX_INPUT - len(blob)))
+            blob[4:8] = (len(blob) - 8).to_bytes(4, "little")
+            blob[40:44] = (len(blob) - 44).to_bytes(4, "little")
+            await client.send("preview", {"id": draft}, bytes(blob))
+            msg = (
+                await client.send("confirm_preview", {"id": draft, "consent": None})
+            )["result"]
+            assert (await client.send("audio", {"id": msg["id"]}))["result"] == blob
+            await client.send("remove", {"id": None})
+            assert (await client.send("snapshot", {}))["result"]["messages"] == []
+
+    asyncio.run(exercise())
+
+
+def test_cancel_during_upload_and_stream(tmp_path: Path) -> None:
+    async def exercise() -> None:
+        async with Client(tmp_path) as client:
+            upload = client.request("preview", {"id": "old"}, 12)
+            client.input(replace(upload, kind="chunk", data={}, seq=1, payload=b"abcd"))
+            client.input(replace(upload, kind="cancel", data={}))
+            client.input(
+                replace(upload, kind="chunk", data={}, seq=2, payload=b"12345678")
+            )
+            assert await client.result(upload) == {"error": "cancelled"}
+            msg = (await client.send("add", {"text": "hi"}))["result"]
+            chat = client.request("stream_chat", {"id": msg["id"]})
+            for seq in range(3):
+                progress = await client.next()
+                assert (progress.kind, progress.seq) == ("progress", seq)
+            client.input(replace(chat, kind="cancel", data={}))
+            item = await client.next()
+            assert (item.kind, item.seq, item.data) == (
+                "error",
+                3,
+                {"code": "cancelled"},
+            )
+            client.input(replace(chat, kind="cancel", data={}))
+            state = (await client.send("snapshot", {}))["result"]
+            assert state["messages"] == [msg]
+            assert not client.server.commands.sentences
+
+    asyncio.run(exercise())
+
+
+def test_waiting_for_vault_does_not_stop_other_commands(tmp_path: Path) -> None:
+    async def exercise() -> None:
+        async with Client(tmp_path) as client:
+            snapshot = client.request("snapshot", {})
+            async with asyncio.timeout(2):
+                _, _, vault, written = await client.server.writer.queue.get()
+            assert vault.kind == "vault" and vault.request >= VAULT_START
+            written.set_result(None)
+            assert (await client.send("add", {"text": "hi"}))["result"]["text"] == "hi"
+            client.input(replace(snapshot, kind="cancel", data={}))
+            assert await client.result(snapshot) == {"error": "cancelled"}
+            # 取消后的凭据状态只清理原有等待者，不产生第二个终态。
+            stale = replace(vault, kind="vault_result", data={"value": True})
+            client.input(stale)
+            with pytest.raises(ValueError):
+                client.input(stale)
+            assert len((await client.send("snapshot", {}))["result"]["messages"]) == 1
+
+    asyncio.run(exercise())
+
+
+def test_handshake_and_request_limits(tmp_path: Path) -> None:
+    first = start(tmp_path)
+    handshake(first)
+    original = first.data["args"]
+    assert isinstance(original, dict)
+    invalid: list[dict[str, object]] = [
+        {"build": "old"},
+        {"capabilities": []},
+        {"root": "."},
+        {"models": str(tmp_path / "missing")},
+    ]
+    for changes in invalid:
+        altered = {**original, **changes}
+        with pytest.raises(ValueError):
+            handshake(replace(first, data={"args": altered, "bytes": 0}))
+    client = Client(tmp_path)
+    for frame in [
+        replace(
+            first,
+            request=2,
+            operation="preview",
+            data={"args": {}, "bytes": MAX_INPUT + 1},
+        ),
+        replace(
+            client.hello,
+            request=2,
+            operation="preview",
+            data={"args": {}, "bytes": MAX_INPUT + 1},
+        ),
+        replace(
+            client.hello, request=2, operation="add", data={"args": {}, "bytes": 1}
+        ),
+        replace(
+            client.hello, request=2, operation="add", data={"args": {}, "bytes": False}
+        ),
+    ]:
+        with pytest.raises(ValueError):
+            client.input(frame)
+    upload = client.request("preview", {"id": "draft"}, 2)
+    with pytest.raises(ValueError):
+        client.input(upload)
+    with pytest.raises(ValueError):
+        client.input(replace(upload, kind="chunk", seq=2, data={}, payload=b"x"))
+    with pytest.raises(ValueError):
+        client.input(replace(upload, kind="chunk", seq=1, data={}, payload=b"xyz"))

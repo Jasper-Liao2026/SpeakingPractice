@@ -9,7 +9,16 @@ from typing import BinaryIO
 VERSION = 1
 MAX_HEADER = 64 * 1024
 MAX_BLOCK = 256 * 1024
-KINDS = {"request", "cancel", "progress", "success", "error"}
+KINDS = {
+    "request",
+    "cancel",
+    "progress",
+    "success",
+    "error",
+    "chunk",
+    "vault",
+    "vault_result",
+}
 
 
 @dataclass(frozen=True)
