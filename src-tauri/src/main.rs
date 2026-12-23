@@ -1,19 +1,30 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#[cfg(not(feature = "python-sandbox"))]
 mod cloud;
+#[cfg(not(feature = "python-sandbox"))]
 mod commands;
+#[cfg(feature = "python-sandbox")]
+mod python;
+#[cfg(not(feature = "python-sandbox"))]
 mod speech;
+#[cfg(not(feature = "python-sandbox"))]
 mod store;
+#[cfg(not(feature = "python-sandbox"))]
 use commands::*;
 use tauri::Manager;
 
 fn main() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+    let builder =
+        tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();
                 let _ = window.set_focus();
             }
-        }))
+        }));
+    #[cfg(feature = "python-sandbox")]
+    python::run(builder);
+    #[cfg(not(feature = "python-sandbox"))]
+    builder
         .setup(|app| {
             let root = if cfg!(debug_assertions) {
                 std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))

@@ -1,0 +1,108 @@
+use super::*;
+use std::thread;
+use tauri::async_runtime::block_on;
+use windows_sys::Win32::{
+    Foundation::WAIT_OBJECT_0,
+    System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE},
+};
+
+#[test]
+fn missing_runtime_and_failed_handshake_never_open_storage() {
+    block_on(async {
+        let dir = tempfile::tempdir().unwrap();
+        let mut missing = Launch::development().unwrap();
+        missing.executable = dir.path().join("missing.exe");
+        assert!(matches!(Session::start(missing).await, Err(START)));
+        let mut wrong = Launch::development().unwrap();
+        wrong.models = dir.path().join("missing-speech");
+        assert!(matches!(Session::start(wrong).await, Err(HANDSHAKE)));
+        assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+    });
+}
+
+#[test]
+fn restart_only_on_snapshot_and_never_replay_writes() {
+    block_on(async {
+        let host = Host::default();
+        for attempt in 1..=2 {
+            let snapshot = host.json("snapshot", json!({})).await.unwrap();
+            assert_eq!(snapshot["messages"], json!([]));
+            host.json("add", json!({"text":"temporary"})).await.unwrap();
+            {
+                let mut state = host.0.lock().await;
+                assert_eq!(state.attempts, attempt);
+                let session = state.session.as_mut().unwrap();
+                session.child.kill().unwrap();
+                session.child.wait().unwrap();
+                tokio::time::timeout(Duration::from_secs(3), async {
+                    while !session.pipe.closed() {
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                    }
+                })
+                .await
+                .unwrap();
+            }
+            assert_eq!(
+                host.json("add", json!({"text":"no replay"})).await,
+                Err(OFFLINE)
+            );
+        }
+        assert_eq!(host.json("snapshot", json!({})).await, Err(RESTART));
+        host.shutdown().await;
+        assert_eq!(host.json("snapshot", json!({})).await, Err(OFFLINE));
+    });
+}
+
+#[test]
+fn closing_job_reaps_both_generations_of_children() {
+    let launch = Launch::development().unwrap();
+    let mut parent = Command::new(launch.executable)
+        .args([
+            "-I",
+            "-B",
+            "-S",
+            "-c",
+            r#"
+import sys, subprocess, time
+sys.stdin.buffer.read(1)
+with subprocess.Popen([sys.executable, '-I', '-S', '-c', 'import time; time.sleep(12)'],
+    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as worker:
+    print(worker.pid,flush=True)
+    time.sleep(12)
+"#,
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .unwrap();
+    let job = contain(&parent).unwrap();
+    use std::io::{BufRead, BufReader, Write};
+    parent.stdin.take().unwrap().write_all(b"x").unwrap();
+    let mut stdout = BufReader::new(parent.stdout.take().unwrap());
+    let (tx, rx) = std::sync::mpsc::channel();
+    let reader = thread::spawn(move || {
+        let mut line = String::new();
+        stdout.read_line(&mut line).unwrap();
+        tx.send(line).unwrap();
+    });
+    let pid = rx
+        .recv_timeout(Duration::from_secs(4))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    reader.join().unwrap();
+    // 保留内核句柄，避免 PID 回收后误判。
+    let worker = unsafe {
+        let handle = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+        assert!(!handle.is_null());
+        OwnedHandle::from_raw_handle(handle)
+    };
+    drop(job);
+    for handle in [parent.as_raw_handle(), worker.as_raw_handle()] {
+        assert_eq!(unsafe { WaitForSingleObject(handle, 3000) }, WAIT_OBJECT_0);
+    }
+    parent.wait().unwrap();
+}
