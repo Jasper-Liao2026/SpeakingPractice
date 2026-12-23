@@ -48,6 +48,8 @@ export type Data = {
   pendingCleanup: boolean;
 };
 export const cost = "本次重试可能再次产生费用，继续吗？";
+// 与隔离宿主的断线错误一致。仅重新读取快照，不重发任何业务请求。
+const disconnected = "后端连接中断，请先核对历史记录。未自动重发请求。";
 
 export async function sound(id: string, command = "audio") {
   const data = await invoke<ArrayBuffer>(command, { id });
@@ -151,6 +153,7 @@ export class Session {
       if (this.preview !== attempt) return;
       attempt.status = "error";
       attempt.text = String(error);
+      if (error === disconnected) this.warn(error);
     }
     this.change();
   }
@@ -179,8 +182,13 @@ export class Session {
           await this.refresh();
         } catch (error) {
           if (this.preview === attempt) {
-            attempt.status = "ready";
-            this.warn(error);
+            if (error === "任务已取消") {
+              this.invalidatePreview();
+              this.change();
+            } else {
+              attempt.status = "ready";
+              this.warn(error);
+            }
           } else await invoke("discard_preview", { id: attempt.id });
         }
       })
@@ -194,8 +202,19 @@ export class Session {
   private synthesis = new Serial();
   private generation = 0;
   constructor(private change: () => void) {}
+  private invalidatePreview() {
+    if (!this.preview) return;
+    this.preview = {
+      status: "error",
+      text: "预览已失效，请先核对历史记录。需要时可用原音重试转写。",
+    };
+  }
   warn = (error: unknown) => {
     if (error === "任务已取消") return;
+    if (error === disconnected) {
+      this.invalidatePreview();
+      void this.refresh();
+    }
     this.error = String(error);
     this.change();
   };

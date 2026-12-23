@@ -125,6 +125,11 @@ test.beforeEach(async ({ page }) => {
     ) {
       if (command === "stream_chat") stage = "chat";
       calls.push(stage ?? command);
+      if (mock.flow === "disconnect-" + command) {
+        mock.flow = "";
+        previews.clear();
+        throw "后端连接中断，请先核对历史记录。未自动重发请求。";
+      }
       if (command === "sentence_audio") {
         mock.timing.synthesis ??= performance.now();
         if (mock.flow.startsWith("pace") && index === 0)
@@ -412,6 +417,42 @@ async function stopRecording(
   await expect(page.getByText(/录音中 1 秒/)).toBeVisible();
   await page.getByText("停止", { exact: true }).click();
 }
+
+test("断线后只刷新快照，保留文字和原音，失效的确认不能自动重发", async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    window.mock.calls.length = 0;
+    window.mock.flow = "disconnect-add";
+  });
+  const box = page.getByRole("textbox");
+  await box.fill("My draft");
+  await box.press("Enter");
+  await expect(box).toHaveValue("My draft");
+  await expect(page.getByRole("alert")).toContainText("先核对历史记录");
+  await expect
+    .poll(() => page.evaluate(() => window.mock.calls))
+    .toEqual(["add", "snapshot"]);
+  await page.getByLabel("关闭提示").click();
+  await stopRecording(page);
+  const confirm = page.getByText("确认发送");
+  await expect(confirm).toBeEnabled();
+  await page.evaluate(() => {
+    window.mock.calls.length = 0;
+    window.mock.flow = "disconnect-confirm_preview";
+    window.mock.results = ["Recovered"];
+  });
+  await confirm.click();
+  await expect(confirm).toBeDisabled();
+  await expect(box).toHaveValue(/预览已失效/);
+  await expect
+    .poll(() => page.evaluate(() => window.mock.calls))
+    .toEqual(["confirm_preview", "snapshot"]);
+  await page.getByRole("button", { name: "重试转写" }).click();
+  await expect(box).toHaveValue("Recovered");
+  await expect(confirm).toBeEnabled();
+  await expect(page.locator("article")).toHaveCount(0);
+});
 
 test("多句逐段预览、只读、试听、保存失败重试和连点防重，窄窗常显全文", async ({
   page,
