@@ -15,6 +15,23 @@ $python = ".\.venv\Scripts\python.exe"
 & $python -m build --no-isolation
 ```
 
+## T004 隔离宿主
+
+在项目根目录准备好前端和上面的 Python 环境后运行以下命令。使用 Windows 11 x64、Rust、Node 和 WebView2。隔离测试直接从 `.venv/pyvenv.cfg` 解析基础解释器，使用标准库和源码入口。请先关闭其他隔离窗口。
+
+```powershell
+npm run build
+Set-Location src-tauri
+cargo test --locked --features python-sandbox --bin speaking-practice
+cargo build --locked --features python-sandbox,tauri/custom-protocol
+Set-Location ..
+node scripts/check-python-host.cjs
+```
+
+最后一条命令通过 Playwright 操作刚构建的 WebView2 程序。脚本使用临时浏览器目录、静音播放和回环调试端口，重复启动后检查只有一个 Python 进程，再终止这次测试启动的子进程以验证恢复。若刚执行过默认构建，先重新运行上面的隔离构建命令。脚本会拒绝启动带有旧库路径标识的程序。
+
+手动试用时，从仓库根目录运行 `npm run tauri -- dev --features python-sandbox`。带有「Python 隔离测试」标题的窗口只使用内存样本，模拟配置状态、回复、转写、评分和短测试音。请使用测试文本和合成样本，勿输入个人密钥。关闭窗口或后端重建后数据清空。默认构建和桌面快捷方式仍走原有后端。
+
 ## T002 语音冻结试验
 
 ```powershell
