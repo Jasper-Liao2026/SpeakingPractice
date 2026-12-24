@@ -307,6 +307,19 @@ fn old_commands_and_upgrade_fixture() -> Outcome<()> {
             wav(rate)
         );
     }
+    #[cfg(feature = "python-sandbox")]
+    {
+        let backend = Path::new(env!("CARGO_MANIFEST_DIR")).join("../backend");
+        let run = std::process::Command::new(backend.join(".venv/Scripts/python.exe"))
+            .args(["-I", "-B"])
+            .arg(backend.join("tests/upgrade.py"))
+            .arg(root.path())
+            .status()
+            .unwrap();
+        assert!(run.success());
+        let mut older = Store::open(root.path().to_owned())?;
+        assert_eq!(older.snapshot()?, actual);
+    }
     if std::env::var("SP_KEEP_FIXTURE").as_deref() == Ok("1") {
         println!("隔离样本 {}", root.keep().display());
     }
