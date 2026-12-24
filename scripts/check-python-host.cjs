@@ -55,6 +55,155 @@ async function until(fn, ms = 15000) {
   }
   throw Error("等待隔离程序超时 " + fn);
 }
+
+// 在 WebView2 内复用上一条本地回复，音频不经过调试端口或实体设备。
+async function voiceRound(sourceId) {
+  const api = window.__TAURI_INTERNALS__;
+  const invoke = (op, args) => api.invoke(op, args);
+  const check = (ok, message) => {
+    if (!ok) throw Error(message);
+  };
+  // 与 compare_speech.py 一样，每三个 24 kHz 样点取两个。两段中间留静音，
+  // 十秒输入超过管道的单块上限，同时覆盖累计转写和多块原音回读。
+  const source = await invoke("audio", { id: sourceId });
+  const pcm = new Int16Array(source, 44);
+  const wav = new Uint8Array(44 + 10 * 32000);
+  wav.set(new Uint8Array(source, 0, 44));
+  const header = new DataView(wav.buffer);
+  header.setUint32(4, wav.length - 8, true);
+  header.setUint32(24, 16000, true);
+  header.setUint32(28, 32000, true);
+  header.setUint32(40, wav.length - 44, true);
+  const samples = new Int16Array(wav.buffer, 44);
+  for (let start of [8000, 88000]) {
+    for (let i = 0; i + 2 < pcm.length; i += 3) {
+      samples[start++] = pcm[i];
+      samples[start++] = pcm[i + 1];
+    }
+  }
+
+  // Channel 的结束帧可能先于最后一个事件到达，命令结果也可能先于回调。
+  async function stream(op, args, onMessage) {
+    const frames = new Map();
+    const done = Promise.withResolvers();
+    let end, timer, protocolError;
+    let next = 0;
+    const channel = api.transformCallback((frame) => {
+      if (
+        !Number.isSafeInteger(frame.index) ||
+        frame.index < 0 ||
+        frames.has(frame.index) ||
+        (end !== undefined && ("end" in frame || frame.index >= end)) ||
+        ("end" in frame && [...frames.keys()].some((i) => i >= frame.index))
+      ) {
+        protocolError = Error(op + " 进度帧重复或越界");
+        done.resolve();
+        return;
+      }
+      if ("end" in frame) end = frame.index;
+      else {
+        frames.set(frame.index, frame.message);
+        while (frames.has(next)) {
+          onMessage?.(frames.get(next));
+          next++;
+        }
+      }
+      if (next === end) done.resolve();
+    });
+    try {
+      const value = await invoke(op, {
+        ...args,
+        progress: "__CHANNEL__:" + channel,
+      });
+      timer = setTimeout(
+        () => done.reject(Error(op + " 进度通道未结束")),
+        5000,
+      );
+      await done.promise;
+      if (protocolError) throw protocolError;
+      return {
+        value,
+        events: Array.from({ length: end }, (_, i) => frames.get(i)),
+      };
+    } finally {
+      clearTimeout(timer);
+      api.unregisterCallback(channel);
+    }
+  }
+
+  const before = await invoke("snapshot");
+  const id = await invoke("begin_preview");
+  const preview = await stream("preview", { id, wav: Array.from(wav) });
+  check(
+    preview.value &&
+      preview.events.length === 1 &&
+      preview.value.startsWith(preview.events[0] + " "),
+    "累计转写与终值不符",
+  );
+  const pending = await invoke("snapshot");
+  check(JSON.stringify(pending) === JSON.stringify(before), "预览改变了历史");
+  const confirm = () =>
+    invoke("confirm_preview", { id, consent: before.settings.consent });
+  const attempts = await Promise.allSettled([confirm(), confirm()]);
+  const voice = attempts.find((a) => a.status === "fulfilled")?.value;
+  check(
+    voice?.text === preview.value &&
+      voice.consent === before.settings.consent &&
+      attempts.some((a) => a.reason === "任务已取消"),
+    "重复确认必须只保存一次",
+  );
+
+  let part;
+  const [chat, report, soe] = await Promise.all([
+    stream("stream_chat", { id: voice.id }, (event) => {
+      if (event.index === 0) part = invoke("sentence_audio", event);
+    }),
+    invoke("process", { id: voice.id, stage: "analyze" }),
+    invoke("process", { id: voice.id, stage: "soe" }),
+  ]);
+  const reply = chat.value;
+  check(
+    reply.parent === voice.id &&
+      reply.text === "Pretty good!" &&
+      chat.events.length === 3 &&
+      chat.events.every((e) => e.id === reply.id) &&
+      chat.events[0].delta === "Pretty " &&
+      chat.events[1].delta === "good!" &&
+      chat.events[2].index === 0,
+    "流式事件顺序或归属异常",
+  );
+  check(
+    report.report.grammar.score === 0 &&
+      report.report.partial &&
+      soe.scores.accuracy === 0,
+    "并发评分未保留零分",
+  );
+  const sentence = new Uint8Array(await part);
+  check(sentence.length > 4844, "分句未返回本机合成音频");
+  await invoke("finish_audio", { id: reply.id, failed: false });
+  const translated = await invoke("process", {
+    id: reply.id,
+    stage: "translate",
+  });
+  check(translated.translation === "很好！", "按需翻译失败");
+
+  async function replay() {
+    for (const [key, expected] of [
+      [voice.id, wav],
+      [reply.id, sentence],
+    ]) {
+      const actual = new Uint8Array(await invoke("audio", { id: key }));
+      check(
+        actual.length === expected.length &&
+          actual.every((v, i) => v === expected[i]),
+        "原音或整条回复回读不一致",
+      );
+    }
+  }
+  await replay();
+  return { replay, sizes: [wav.length, sentence.length] };
+}
+
 (async () => {
   const file = await until(() => {
     if (first.exitCode !== null) throw Error("请先关闭其他隔离窗口");
@@ -110,7 +259,7 @@ async function until(fn, ms = 15000) {
   assert.ok(audio.bytes > 4844);
   assert.equal(audio.size, audio.bytes - 44);
   console.log("WebView2", data.messages.length, data.messages[1].text, audio);
-  // 真实窗口使用本机人声检测。只传入隔离的全零样本，不申请麦克风或开启云服务。
+  // 先用全零样本走人声检测，不申请麦克风。隔离窗口只使用内存云服务替身。
   const silent = fs.readFileSync(
     path.resolve(__dirname, "../specs/002-python-backend/baseline/16000.wav"),
   );
@@ -141,6 +290,21 @@ async function until(fn, ms = 15000) {
   await configure("level", "C1");
   await configure("enable");
   assert.ok((await snapshot()).settings.consent);
+  const round = await page.evaluateHandle(voiceRound, data.messages[1].id);
+  const saved = await snapshot();
+  assert.equal(saved.messages.length, 4);
+  const [, , voice, reply] = saved.messages;
+  assert.equal(voice.seconds, 10);
+  assert.equal(voice.report.grammar.score, 0);
+  assert.equal(voice.scores.accuracy, 0);
+  assert.equal(reply.parent, voice.id);
+  assert.equal(reply.translation, "很好！");
+  assert.ok(voice.replied && voice.audio && reply.audio);
+  assert.equal(children(Number(python[0])).length, 3);
+  console.log(
+    "voice, concurrent chat + scores, translation, WAV",
+    await round.evaluate((r) => r.sizes),
+  );
   await configure("soe", "mock-new", "mockId");
   assert.equal((await snapshot()).settings.consent, null);
   await configure("clearSoe");
@@ -158,21 +322,25 @@ async function until(fn, ms = 15000) {
     return list.length === 1 && list[0] !== python[0] && list;
   });
   const recovered = await snapshot();
-  assert.deepEqual(recovered.messages, data.messages);
+  assert.deepEqual(recovered.messages, saved.messages);
   assert.equal(recovered.soe, false);
   assert.equal(recovered.settings.consent, null);
   assert.equal(recovered.settings.level, "C1");
   assert.deepEqual(children(Number(python[0])), []);
+  await round.evaluate((r) => r.replay());
+  await round.dispose();
+  assert.deepEqual(children(Number(after[0])), []);
   console.log("recovered", after, await page.getByRole("alert").innerText());
   await page.getByLabel("关闭提示").click();
   await box.press("Enter");
   await until(async () => {
     const s = await snapshot();
-    return s.messages[3]?.audio;
+    return s.messages[5]?.audio;
   });
   const restored = (await snapshot()).messages;
-  assert.equal(restored.length, 4);
-  assert.equal(restored[2].text, "retry exactly once");
+  assert.equal(restored.length, 6);
+  assert.deepEqual(restored.slice(0, 4), saved.messages);
+  assert.equal(restored[4].text, "retry exactly once");
   console.log("resend by user only");
   await page
     .getByRole("button", { name: "关闭窗口" })
