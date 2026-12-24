@@ -190,6 +190,35 @@ def test_hung_asr_does_not_block_other_tasks(fake, monkeypatch, abort: str) -> N
     asyncio.run(asyncio.wait_for(exercise(), 6))
 
 
+def test_queue_timeout_does_not_interrupt_active_request(fake, monkeypatch) -> None:
+    speech, _ = fake
+
+    async def exercise() -> None:
+        ready, release = asyncio.Event(), asyncio.Event()
+
+        async def hold(_: str) -> None:
+            ready.set()
+            await release.wait()
+
+        active = asyncio.create_task(speech.transcribe(WAV, hold))
+        try:
+            await ready.wait()
+            process = speech._asr.process
+            monkeypatch.setattr(service, "TIMEOUT", 0.15)
+            with pytest.raises(SpeechError):
+                await asyncio.wait_for(speech.transcribe(WAV), 1)
+            assert not active.done() and speech._asr.process is process
+            assert speech._asr.request == 1
+            release.set()
+            assert await active == "One two 3"
+        finally:
+            release.set()
+            await asyncio.gather(active, return_exceptions=True)
+            await speech.close()
+
+    asyncio.run(asyncio.wait_for(exercise(), 6))
+
+
 def test_timeout_includes_pipe_writes(fake, monkeypatch) -> None:
     speech, replies = fake
     replies["vad"] = "blocked_input"

@@ -12,6 +12,7 @@ from .wav import validate_recording, validate_wav
 
 TIMEOUT = 90.0
 PROBLEM = "本地语音组件不可用，请重试。若仍失败，请重新安装完整应用。"
+NO_ENGLISH = "未识别到英语，请重试或靠近麦克风重新录音。"
 Progress = Callable[[str], Awaitable[None]]
 
 
@@ -78,11 +79,12 @@ class _Slot:
     async def infer(self, data: bytes, progress: Progress | None = None) -> bytes:
         if not 0 < len(data) <= MAX_FRAME:
             raise SpeechError(PROBLEM)
-        async with self.lock:
-            if self.closed:
-                raise SpeechError(PROBLEM)
-            try:
-                async with asyncio.timeout(TIMEOUT):
+        try:
+            # 排队、启动、写管道和读取共用时限。未取到锁时不能回收别人的进程。
+            async with asyncio.timeout(TIMEOUT), self.lock:
+                if self.closed:
+                    raise SpeechError(PROBLEM)
+                try:
                     # 空闲期已退出时可在发送前重建。发送后出错不重放。
                     if self.process is not None and self.process.returncode is not None:
                         await self._stop()
@@ -94,14 +96,14 @@ class _Slot:
                         self._exchange(self.process, data, progress)
                     )
                     return await self._active
-            except BaseException as error:
-                # 回调中断或取消也要丢弃该进程，防止下一次读到旧录音的结果。
-                await self._stop()
-                if isinstance(error, (ValueError, OSError, EOFError)):
-                    raise SpeechError(PROBLEM) from None
-                raise
-            finally:
-                self._active = None
+                except BaseException:
+                    # 回调中断或取消也要丢弃该进程，防止下次读到旧录音的结果。
+                    await self._stop()
+                    raise
+                finally:
+                    self._active = None
+        except (ValueError, OSError, EOFError):
+            raise SpeechError(PROBLEM) from None
 
     async def _exchange(
         self,
@@ -164,7 +166,7 @@ class Speech:
         validate_recording(wav)
         text = (await self._asr.infer(wav, progress)).decode()
         if not any(c.isascii() and c.isalnum() for c in text):
-            raise SpeechError("未识别到英语，请重试或靠近麦克风重新录音。")
+            raise SpeechError(NO_ENGLISH)
         return text
 
     async def synthesize(self, text: str) -> bytes:
