@@ -15,6 +15,7 @@ from .protocol import MAX_BLOCK, Frame, encode, read_frame
 from .providers.vault import VAULT_START, Vault, VaultError
 from .speech import Speech
 from .speech.service import Progress
+from .speech.wav import header
 
 HELLO = {
     "build": "sandbox-1",
@@ -117,7 +118,13 @@ class Call:
             )
             self.interruptible = False
             self.body.clear()
-            await self.finish(result)
+            try:
+                await self.finish(result)
+            finally:
+                # 取消可能发生在回复提交后、最后一块应答送达前。
+                if self.cancelled and self.first.operation == "stream_chat":
+                    assert isinstance(result, dict)
+                    commands.abandon_audio(result["id"])
         except VaultError:
             await self.send("error", {"code": "vault"})
         except Rejected as error:
@@ -155,6 +162,11 @@ class _FixtureSpeech:
             await progress("I go")
         return "I go shopping."
 
+    async def synthesize(self, text: str) -> bytes:
+        # 仅用于重放 T001 固定的 24 kHz 基线字节。
+        pcm = (b"\0\x02" * 20 + b"\0\xfe" * 20) * 60
+        return header(24_000, len(pcm)) + pcm
+
     async def close(self) -> None:
         pass
 
@@ -172,7 +184,9 @@ class Server:
         self.speech = (
             _FixtureSpeech() if fixture_speech else Speech(Path(args["models"]))
         )
-        self.commands = Sandbox(self.vault, Path(args["root"]), self.speech)
+        self.commands = Sandbox(
+            self.vault, Path(args["root"]), self.speech, replay=fixture_speech
+        )
 
     def accept(self, frame: Frame, group: asyncio.TaskGroup) -> None:
         _check(frame.generation == self.generation)

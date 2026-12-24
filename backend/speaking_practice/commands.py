@@ -1,16 +1,16 @@
-"""隔离开发入口。使用真实存储与本地识别，云端和回复合成仍为测试替身。"""
+"""隔离开发入口。云端由内存传输模拟，窗口和测试共用业务流程。"""
 
-import asyncio
-import io
-import wave
 from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from .errors import Rejected
 from .jobs import Job, Jobs
+from .narration import INCOMPLETE, Narration
 from .preview import Preview, Recognizer
-from .providers.http import CloudError
+from .providers import offline, scoring
+from .providers.deepseek import DeepSeek
+from .providers.tencent import Tencent
 from .providers.vault import Vault
 from .settings import Settings
 from .speech import SpeechError
@@ -19,40 +19,31 @@ from .storage.store import Storage, Store
 
 Args = dict[str, Any]
 Progress = Callable[[object], Awaitable[None]]
-ANSWER = "Pretty good!"
 
 
-async def _verify_fixture(key: str) -> None:
-    if key not in ("mock-key", "mock-new"):
-        raise CloudError("隔离测试验证失败。")
+class Models(Recognizer, Protocol):
+    async def synthesize(self, text: str) -> bytes: ...
 
 
 def speech_error(error: SpeechError) -> Rejected:
     return Rejected("no_english" if str(error) == NO_ENGLISH else "speech")
 
 
-def _tone() -> bytes:
-    # 与旧版契约的 24 kHz 测试方波保持逐字节一致。
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as output:
-        output.setparams((1, 2, 24000, 0, "NONE", ""))
-        output.writeframes((b"\0\x02" * 20 + b"\0\xfe" * 20) * 60)
-    return buf.getvalue()
-
-
-TONE = _tone()
-
-
 class Sandbox:
-    def __init__(self, vault: Vault, root: Path, speech: Recognizer):
+    def __init__(
+        self, vault: Vault, root: Path, speech: Models, *, replay: bool = False
+    ):
         self.storage = Storage(root, sandbox=True)
         self.jobs = Jobs(self.storage)
         self.preview = Preview(self.storage, speech)
         self.settings = Settings(
-            self.storage, vault, _verify_fixture, self.jobs.revoke, self._topic
+            self.storage, vault, offline.verify, self.jobs.revoke, self._topic
         )
         self.speech = speech
-        self.sentences: dict[str, bool] = {}
+        self.deepseek = DeepSeek(vault, offline.request)
+        self.tencent = Tencent(vault, offline.request)
+        self.replay = replay
+        self.sentences: dict[str, Narration] = {}
 
     async def _topic(self) -> None:
         async with self.preview.lock:
@@ -60,48 +51,83 @@ class Sandbox:
             await self.storage.run(Store.configure, {"topic": current["topic"] + 1})
             self.preview.invalidate()
 
+    def abandon_audio(self, rid: str) -> None:
+        story = self.sentences.pop(rid, None)
+        if story:
+            story.discard()
+
+    def _discard(self, owner: str | None) -> None:
+        for rid, story in list(self.sentences.items()):
+            if (
+                owner is None
+                or owner == rid
+                or (story.parent == owner and not story.committed)
+            ):
+                self.abandon_audio(rid)
+
     async def _chat(self, key: str, progress: Progress) -> Args:
         rid = ""
+        story = Narration(key)
 
         async def stream(job: Job) -> str:
             nonlocal rid
             rid = job.version
-            for delta in ("Pretty ", "good!"):
+            self.sentences[rid] = story
+
+            async def delta(text: str) -> None:
                 job.check()
-                await progress({"id": rid, "delta": delta})
+                await progress({"id": rid, "delta": text})
+
+            async def sentence(text: str) -> None:
+                job.check()
+                index = story.publish(text)
+                await progress({"id": rid, "index": index})
+
+            settings = await self.storage.run(Store.settings)
+            history = await self.storage.run(Store.history, key)
             job.check()
-            self.sentences[rid] = False
-            await progress({"id": rid, "index": 0})
-            # 契约样例允许首句先于对话末帧返回。
-            await asyncio.sleep(0.12)
-            return ANSWER
+            return await self.deepseek.chat(
+                settings["level"], history, job.row["text"], delta, sentence
+            )
 
         try:
             reply = await self.jobs.run(key, "chat", stream)
-            return {**reply, "sentences": [ANSWER]}
+            story.committed = True
+            return {**reply, "sentences": story.sentences.copy()}
         except BaseException:
             self.sentences.pop(rid, None)
+            story.discard()
             raise
 
+    async def _synthesize(self, text: str) -> bytes:
+        try:
+            return await self.speech.synthesize(text)
+        except SpeechError as error:
+            raise speech_error(error) from None
+
     async def _compute(self, job: Job) -> object:
+        row = job.row
+        key = row["id"]
         match job.stage:
             case "analyze":
-                return {
-                    "grammar": {"score": 0, "reason": "示例"},
-                    "structure": {"score": None, "reason": "示例", "invalid": True},
-                    "issues": [],
-                    "partial": True,
-                    "badIssues": False,
-                    "rewrite": "I went shopping.",
-                }
+                history = await self.storage.run(Store.history, key)
+                report = await scoring.analyze(self.deepseek, history, row["text"])
+                if self.replay:
+                    # T001 的旧 Rust 替身直接给出这两个字段，不经过正式报告解析。
+                    report["structure"]["reason"] = "示例"
+                    report["badIssues"] = False
+                return report
             case "soe":
-                return {"accuracy": 0, "fluency": None}
+                wav = await self.storage.run(Store.audio, key)
+                return await self.tencent.evaluate(
+                    wav, lambda: self.jobs.authorized(job)
+                )
             case "synthesize":
-                return TONE
+                return await self._synthesize(row["text"])
             case "translate":
-                return "很好！"
+                return await scoring.translate(self.deepseek, row["text"])
             case "detect" | "transcribe":
-                wav = await self.storage.run(Store.audio, job.row["id"])
+                wav = await self.storage.run(Store.audio, key)
                 job.check()
                 try:
                     if job.stage == "detect":
@@ -113,6 +139,21 @@ class Sandbox:
                     raise Rejected("audio") from None
             case _:
                 raise Rejected
+
+    async def _finish(self, key: str, failed: object) -> None:
+        story = self.sentences.get(key)
+        if not story or not story.committed or type(failed) is not bool:
+            raise Rejected
+        wav = self.sentences.pop(key).finish(failed)
+        if wav is None:
+            await self.storage.run(Store.stage, key, "synthesize", error=INCOMPLETE)
+            raise Rejected("segments")
+        try:
+            await self.storage.run(Store.stage, key, "synthesize", wav)
+        except Rejected as error:
+            if error.code == "storage":
+                await self.storage.run(Store.stage, key, "synthesize", error=INCOMPLETE)
+            raise
 
     async def dispatch(
         self, op: str, args: Args, wav: bytes, progress: Progress
@@ -131,7 +172,7 @@ class Sandbox:
         if op == "remove" and "id" in args and args["id"] is None:
             async with self.preview.lock:
                 await self.jobs.remove(None)
-                self.sentences.clear()
+                self._discard(None)
                 self.preview.invalidate()
             return None
         key = args.get("id")
@@ -139,7 +180,7 @@ class Sandbox:
             raise Rejected("invalid")
         if op == "remove":
             await self.jobs.remove(key)
-            self.sentences.pop(key, None)
+            self._discard(key)
             return None
         if op == "discard_preview":
             await self.preview.discard(key)
@@ -155,14 +196,13 @@ class Sandbox:
                 raise Rejected("invalid")
             return await self.preview.confirm(key, consent)
         if op == "sentence_audio":
-            if (
-                self.sentences.get(key) is not False
-                or type(args.get("index")) is not int
-                or args["index"] != 0
-            ):
-                raise Rejected()
-            self.sentences[key] = True
-            return TONE
+            story = self.sentences.get(key)
+            if not story:
+                raise Rejected
+            return await story.part(args.get("index"), self._synthesize)
+        if op == "finish_audio":
+            await self._finish(key, args.get("failed"))
+            return None
         if op == "audio":
             return await self.storage.run(Store.audio, key)
         if op == "stream_chat":
@@ -171,20 +211,18 @@ class Sandbox:
             stage = args.get("stage")
             if not isinstance(stage, str) or stage == "chat":
                 raise Rejected
+            if stage == "synthesize" and key in self.sentences:
+                # 回复可能已提交，但宿主丢失了终态。显式整条重试接管未完成的分句。
+                if not self.sentences[key].committed:
+                    raise Rejected
+                self.abandon_audio(key)
             return await self.jobs.run(key, stage, self._compute)
-        msg = await self.storage.run(Store.require, key)
-        if (
-            op == "finish_audio"
-            and key in self.sentences
-            and type(args.get("failed")) is bool
-        ):
-            if not self.sentences.pop(key) or args["failed"]:
-                await self.storage.run(
-                    Store.stage, key, "synthesize", error="分句合成未完成，请重试合成。"
-                )
-                raise Rejected("internal")
-            await self.storage.run(Store.stage, key, "synthesize", TONE)
-            return None
-        if op == "example" and msg["report"] and msg["report"]["rewrite"]:
-            return TONE
-        raise Rejected()
+        if op == "example":
+            msg = await self.storage.run(Store.require, key)
+            rewrite = (msg["report"] or {}).get("rewrite")
+            if not isinstance(rewrite, str) or not rewrite.strip():
+                raise Rejected
+            audio = await self._synthesize(rewrite)
+            await self.storage.run(Store.require, key)
+            return audio
+        raise Rejected

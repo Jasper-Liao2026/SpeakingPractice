@@ -76,9 +76,18 @@ class Client:
                     return frame
                 assert frame.request > self.last_vault
                 self.last_vault = frame.request
-                assert frame.operation == "configured"
+                assert frame.operation in ("configured", "read")
                 assert frame.data["slot"] in ("deepseek", "soe")
-                self.input(replace(frame, kind="vault_result", data={"value": True}))
+                value = (
+                    True
+                    if frame.operation == "configured"
+                    else (
+                        "mock-key"
+                        if frame.data["slot"] == "deepseek"
+                        else '["mockId","mock-key"]'
+                    )
+                )
+                self.input(replace(frame, kind="vault_result", data={"value": value}))
 
     async def result(self, request: Frame) -> dict[str, Any]:
         events = []
@@ -125,6 +134,30 @@ class Client:
                 )
             )
         return await self.result(request)
+
+
+def test_cancel_during_committed_reply_still_allows_audio_retry(tmp_path: Path) -> None:
+    async def exercise() -> None:
+        async with Client(tmp_path) as client:
+            key = (await client.send("add", {"text": "Hi"}))["result"]["id"]
+            chat = client.request("stream_chat", {"id": key})
+            for _ in range(3):
+                assert (await client.next()).kind == "progress"
+            _, _, chunk, sent = await client.server.writer.queue.get()
+            assert chunk.kind == "chunk"
+            rid = json.loads(chunk.payload)["id"]
+            client.input(replace(chat, kind="cancel", data={}))
+            sent.set_result(None)
+            terminal = await client.next()
+            assert terminal.kind == "error" and terminal.data == {"code": "cancelled"}
+            assert not client.server.commands.sentences
+            await client.send("remove", {"id": key})
+            retry = await client.send("process", {"id": rid, "stage": "synthesize"})
+            assert retry["result"]["audio"]
+            [saved] = (await client.send("snapshot", {}))["result"]["messages"]
+            assert saved["id"] == rid and saved["text"] == "Pretty good!"
+
+    asyncio.run(asyncio.wait_for(exercise(), 5))
 
 
 def test_large_data_and_explicit_clear(tmp_path: Path) -> None:

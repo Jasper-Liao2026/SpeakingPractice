@@ -10,6 +10,7 @@ from typing import Concatenate
 from uuid import uuid4
 
 from ..errors import Rejected
+from ..providers.scoring import merge_scores
 from ..speech.wav import validate_recording, validate_wav
 from .preflight import (
     Incompatible,
@@ -122,6 +123,22 @@ class Store:
             raise Rejected
         return row
 
+    def history(self, key: str) -> list[tuple[str, str]]:
+        """仅取同话题、早于当前问题、双方仍存在的最近十轮原文。"""
+        pairs = self.db.execute(
+            """
+            SELECT json_extract(q.data,'$.text'), json_extract(a.data,'$.text')
+            FROM messages current JOIN messages q ON q.topic=current.topic
+            JOIN messages a ON json_extract(a.data,'$.parent')=q.id AND a.topic=q.topic
+            WHERE current.id=? AND q.seq < current.seq
+              AND json_extract(q.data,'$.role')='user'
+              AND json_extract(a.data,'$.role')='assistant'
+            ORDER BY q.seq DESC LIMIT 10
+            """,
+            (key,),
+        ).fetchall()
+        return pairs[::-1]
+
     def _insert(self, row: Record) -> None:
         validate_message(row)
         self.db.execute(
@@ -166,6 +183,7 @@ class Store:
         answer = message(current["topic"], text, "assistant")
         answer.update(id=key, parent=parent)
         current["replied"] = True
+        current["errors"].pop("chat", None)
         with self.db:
             self._update(current)
             self._insert(answer)
@@ -202,6 +220,8 @@ class Store:
             }.get(name)
             if not field:
                 raise Rejected
+            if name in ("analyze", "soe") and isinstance(value, dict):
+                value = merge_scores(row[field], value, name == "analyze")
             row[field] = value
         with self.db:
             self._update(row)

@@ -95,13 +95,21 @@ async function until(fn, ms = 15000) {
     return s.messages[1]?.audio && s;
   });
   assert.equal(data.messages[1].text, "Pretty good!");
-  const bytes = await page.evaluate(
-    async (id) =>
-      (await window.__TAURI_INTERNALS__.invoke("audio", { id })).byteLength,
-    data.messages[1].id,
-  );
-  assert.equal(bytes, 4844);
-  console.log("WebView2", data.messages.length, data.messages[1].text, bytes);
+  const audio = await page.evaluate(async (id) => {
+    const wav = await window.__TAURI_INTERNALS__.invoke("audio", { id });
+    const view = new DataView(wav);
+    return {
+      bytes: wav.byteLength,
+      rate: view.getUint32(24, true),
+      size: view.getUint32(40, true),
+      signature: String.fromCharCode(...new Uint8Array(wav, 0, 4)),
+    };
+  }, data.messages[1].id);
+  assert.equal(audio.signature, "RIFF");
+  assert.equal(audio.rate, 24000);
+  assert.ok(audio.bytes > 4844);
+  assert.equal(audio.size, audio.bytes - 44);
+  console.log("WebView2", data.messages.length, data.messages[1].text, audio);
   // 真实窗口使用本机人声检测。只传入隔离的全零样本，不申请麦克风或开启云服务。
   const silent = fs.readFileSync(
     path.resolve(__dirname, "../specs/002-python-backend/baseline/16000.wav"),
@@ -124,7 +132,7 @@ async function until(fn, ms = 15000) {
   assert.equal(detected, null);
   assert.deepEqual((await snapshot()).messages, data.messages);
   const workers = children(Number(python[0]));
-  assert.equal(workers.length, 1);
+  assert.equal(workers.length, 2);
   const configure = (action, value = "", secretId = "") =>
     page.evaluate(
       (args) => window.__TAURI_INTERNALS__.invoke("configure", args),
@@ -137,7 +145,7 @@ async function until(fn, ms = 15000) {
   assert.equal((await snapshot()).settings.consent, null);
   await configure("clearSoe");
   assert.equal((await snapshot()).soe, false);
-  console.log("local VAD silence, isolated SOE revoked", workers);
+  console.log("local TTS and VAD, isolated SOE revoked", workers);
   assert.deepEqual(children(first.pid), python);
   process.kill(Number(python[0]));
   await wait(350);
