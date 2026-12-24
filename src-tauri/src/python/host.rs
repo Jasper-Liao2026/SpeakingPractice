@@ -220,8 +220,12 @@ impl Host {
             ("discard_preview", Some(Value::String(id))) => pipe.cancel(Cancel::Preview(id)),
             _ => {}
         }
-        // 预览顺序执行 VAD 和 ASR，两个进程各有 90 秒的超时上限。
-        let timeout = if op == "preview" { 190 } else { 100 };
+        // 预览顺序执行两次 90 秒推理。满一分钟的 SOE 最多四片，每片 40 秒。
+        let timeout = match op {
+            "preview" => 190,
+            "process" if args["stage"] == "soe" => 170,
+            _ => 100,
+        };
         let result = pipe
             .call(op, args, wav, events, Duration::from_secs(timeout))
             .await;

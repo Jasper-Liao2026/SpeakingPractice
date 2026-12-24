@@ -1,12 +1,16 @@
 """消息阶段的准入、版本与取消。管道请求和业务任务各有独立生命周期。"""
 
 import asyncio
+import json
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 from .errors import Rejected
+from .providers.http import CloudError
+from .providers.vault import VaultError
 from .speech.service import NO_ENGLISH, PROBLEM
 from .storage.preflight import Record
 from .storage.store import Storage, Store
@@ -31,7 +35,8 @@ def eligible(row: Record, stage: str, consent: str | None) -> bool:
         case "soe":
             scores = row["scores"] or {}
             return (
-                row["detected"]
+                row["voice"]
+                and row["detected"]
                 and consent is not None
                 and row["consent"] == consent
                 and (scores.get("accuracy") is None or scores.get("fluency") is None)
@@ -89,13 +94,24 @@ class Jobs:
 
     async def revoke(self) -> None:
         async with self.lock:
-            await self.storage.run(Store.configure, {"consent": None})
+            # 先停止排队中的发送。即使宿主取消等待，存储线程仍可能提交撤权。
             self._cancel(stage="soe")
+            await self.storage.run(Store.configure, {"consent": None})
 
     async def remove(self, owner: str | None) -> None:
         async with self.lock:
-            await self.storage.run(Store.remove, owner)
             self._cancel(owner)
+            await self.storage.run(Store.remove, owner)
+
+    async def authorized(self, job: Job) -> None:
+        async with self.lock:
+            job.check()
+            owner = job.row["id"]
+            if self.active.get((owner, "soe")) is not job:
+                raise Rejected
+            current = await self.storage.run(_load, owner, "soe")
+            if current["consent"] != job.row["consent"]:
+                raise Rejected
 
     async def run(self, owner: str, stage: str, work: Work) -> Record:
         key = owner, stage
@@ -114,14 +130,20 @@ class Jobs:
                 if current and current.cancelling():
                     raise
                 raise Rejected from None
-            except Rejected as error:
+            except (Rejected, CloudError, VaultError) as failure:
+                if isinstance(failure, CloudError):
+                    error = Rejected(CLOUD_CODES.get(str(failure), "cloud_failed"))
+                elif isinstance(failure, VaultError):
+                    error = Rejected("vault")
+                else:
+                    error = failure
                 async with self.lock:
                     job.check()
                     if error.code in STAGE_ERRORS:
                         await self.storage.run(
                             Store.stage, owner, stage, error=STAGE_ERRORS[error.code]
                         )
-                raise
+                raise error from None
             async with self.lock:
                 job.check()
                 if self.active.get(key) is not job:
@@ -142,7 +164,15 @@ class Jobs:
                 del self.active[key]
 
 
+CLOUD_MESSAGES: dict[str, str] = json.loads(
+    Path(__file__).with_name("cloud_errors.json").read_text(encoding="utf-8")
+)
+CLOUD_CODES = {message: code for code, message in CLOUD_MESSAGES.items()}
 STAGE_ERRORS = {
+    **CLOUD_MESSAGES,
+    "vault": "无法访问 Windows 凭据管理器，请检查系统凭据服务后重试。",
+    "missing_deepseek": "请先在设置中保存 DeepSeek 密钥。",
+    "missing_soe": "请先保存腾讯云凭据。",
     "speech": PROBLEM,
     "no_english": NO_ENGLISH,
     "audio": "本地音频无法读取，请检查应用数据目录。",

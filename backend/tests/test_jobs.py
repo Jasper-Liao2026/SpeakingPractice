@@ -99,6 +99,59 @@ def test_late_results_do_not_resurrect_messages_or_consent(
     asyncio.run(asyncio.wait_for(exercise(), 5))
 
 
+@pytest.mark.parametrize("stop", ["revoke", "single", "clear"])
+def test_cancel_after_commit_cannot_leave_soe_queued(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stop: str
+) -> None:
+    async def exercise() -> None:
+        db = Storage(tmp_path)
+        jobs = Jobs(db)
+        queued = asyncio.Event()
+        committed = asyncio.Event()
+        release = asyncio.Event()
+        sent = []
+        run = db.run
+
+        async def delayed_result(action, *args):
+            value = await run(action, *args)
+            if action in (Store.configure, Store.remove):
+                committed.set()
+                await asyncio.Event().wait()
+            return value
+
+        async def upload(job: Job) -> object:
+            await jobs.authorized(job)
+            queued.set()
+            await release.wait()
+            sent.append(job.version)
+            return {"accuracy": 85}
+
+        try:
+            token = str(uuid4())
+            await run(Store.configure, {"consent": token})
+            key = (await run(Store.add, "Hi", WAV, token))["id"]
+            task = asyncio.create_task(jobs.run(key, "soe", upload))
+            await queued.wait()
+            monkeypatch.setattr(db, "run", delayed_result)
+            change = asyncio.create_task(
+                jobs.revoke()
+                if stop == "revoke"
+                else jobs.remove(key if stop == "single" else None)
+            )
+            await committed.wait()
+            change.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await change
+            release.set()
+            with pytest.raises(Rejected):
+                await task
+            assert not sent and not jobs.active
+        finally:
+            await db.close()
+
+    asyncio.run(asyncio.wait_for(exercise(), 5))
+
+
 def test_host_cancelled_work_cannot_commit_a_late_success(tmp_path: Path) -> None:
     async def exercise() -> None:
         db = Storage(tmp_path)

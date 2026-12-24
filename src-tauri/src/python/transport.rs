@@ -129,7 +129,19 @@ fn error(code: Option<&str>) -> &'static str {
         Some("incompatible") => "本地记录格式异常，已停止写入，请保留数据目录并检查。",
         Some("audio") => "本地音频无法读取，请检查应用数据目录。",
         Some("empty") => "请输入有效消息，长文本请分段发送。",
-        _ => "内部错误。",
+        Some("segments") => "分句合成未完成，请重试合成。",
+        _ => {
+            static MESSAGES: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+            let messages = MESSAGES.get_or_init(|| {
+                serde_json::from_str(include_str!(
+                    "../../../backend/speaking_practice/cloud_errors.json"
+                ))
+                .expect("云端错误文案无效")
+            });
+            code.and_then(|key| messages.get(key))
+                .and_then(Value::as_str)
+                .unwrap_or("内部错误。")
+        }
     }
 }
 

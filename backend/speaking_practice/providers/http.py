@@ -105,6 +105,7 @@ async def request(
     *,
     timestamp: int | None = None,
     consume: Consume | None = None,
+    before_send: Callable[[], Awaitable[None]] | None = None,
 ) -> bytes:
     """流模式按收到的原始字节回调。只在非流模式累积响应。"""
     if (
@@ -140,6 +141,8 @@ async def request(
         async with asyncio.timeout(REQUEST_TIMEOUT):
             async with asyncio.timeout(CONNECT_TIMEOUT):
                 await loop.run_in_executor(_NETWORK, exchange.connect, host)
+            if before_send:
+                await before_send()
             response = await loop.run_in_executor(
                 _NETWORK, exchange.send, method, path, body, headers
             )

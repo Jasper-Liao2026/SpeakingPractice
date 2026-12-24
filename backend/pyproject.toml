@@ -15,6 +15,9 @@ dev = ["pytest", "ruff", "mypy", "build", "pyinstaller"]
 [tool.setuptools.packages.find]
 include = ["speaking_practice*"]
 
+[tool.setuptools.package-data]
+speaking_practice = ["cloud_errors.json"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 

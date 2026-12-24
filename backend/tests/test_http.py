@@ -6,10 +6,11 @@ import ssl
 import threading
 import time
 from http.client import HTTPSConnection
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
+from speaking_practice.errors import Rejected
 from speaking_practice.providers import http
 from speaking_practice.providers.http import (
     CloudError,
@@ -89,6 +90,18 @@ def test_soe_prepared_bytes_are_not_reencoded(wire: Wire) -> None:
     assert wire.sent.endswith(body)
 
 
+def test_soe_revoked_after_connect_sends_no_bytes(wire: Wire) -> None:
+    async def revoked() -> None:
+        assert wire.hosts == ["soe.tencentcloudapi.com"]
+        raise Rejected
+
+    with pytest.raises(Rejected):
+        asyncio.run(
+            request(Endpoint.SOE, "mock", b"{}", timestamp=123, before_send=revoked)
+        )
+    assert wire.closed and not wire.sent
+
+
 def test_reject_arbitrary_urls_and_header_injection_before_connect(wire: Wire) -> None:
     for endpoint, auth in [
         ("http://api.deepseek.com/models", "mock"),
@@ -96,7 +109,7 @@ def test_reject_arbitrary_urls_and_header_injection_before_connect(wire: Wire) -
         (Endpoint.MODELS, "mock\r\n next"),
     ]:
         with pytest.raises(CloudError):
-            asyncio.run(request(endpoint, auth))
+            asyncio.run(request(cast(Endpoint, endpoint), auth))
     assert not wire.hosts
 
 
@@ -186,7 +199,7 @@ def test_total_timeout_includes_drip_feed(
     wire: Wire, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     class Slow(io.BytesIO):
-        def read1(self, size: int = -1) -> bytes:
+        def read1(self, size: int | None = -1) -> bytes:
             time.sleep(0.01)
             return super().read1(1)
 
