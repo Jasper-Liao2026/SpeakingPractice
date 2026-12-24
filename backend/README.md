@@ -15,7 +15,7 @@ $python = ".\.venv\Scripts\python.exe"
 & $python -m build --no-isolation
 ```
 
-## T004 隔离宿主
+## T004–T008 隔离宿主与模块验证
 
 在项目根目录准备好前端和上面的 Python 环境后运行以下命令。使用 Windows 11 x64、Rust、Node 和 WebView2。隔离测试直接从 `.venv/pyvenv.cfg` 解析基础解释器，使用标准库和源码入口。请先关闭其他隔离窗口。
 
@@ -23,6 +23,7 @@ $python = ".\.venv\Scripts\python.exe"
 npm run build
 Set-Location src-tauri
 cargo test --locked --features python-sandbox --bin speaking-practice
+cargo test --locked --features python-sandbox --test baseline old_commands_and_upgrade_fixture
 cargo build --locked --features python-sandbox,tauri/custom-protocol
 Set-Location ..
 node scripts/check-python-host.cjs
@@ -30,7 +31,17 @@ node scripts/check-python-host.cjs
 
 最后一条命令通过 Playwright 操作刚构建的 WebView2 程序。脚本使用临时浏览器目录、静音播放和回环调试端口，重复启动后检查只有一个 Python 进程，再终止这次测试启动的子进程以验证恢复。若刚执行过默认构建，先重新运行上面的隔离构建命令。脚本会拒绝启动带有旧库路径标识的程序。
 
-手动试用时，从仓库根目录运行 `npm run tauri -- dev --features python-sandbox`。带有「Python 隔离测试」标题的窗口只使用内存样本，模拟配置状态、回复、转写、评分和短测试音。请使用测试文本和合成样本，勿输入个人密钥。关闭窗口或后端重建后数据清空。默认构建和桌面快捷方式仍走原有后端。
+手动试用时，从仓库根目录运行 `npm run tauri -- dev --features python-sandbox`。带有「Python 隔离测试」标题的窗口使用宿主创建的临时 SQLite 和 WAV 目录。后端断开重建时复用历史，未确认的预览只保留在内存。窗口正常退出后宿主清理临时目录。回复、转写、评分及短测试音仍为固定样本。请使用测试文本和合成样本，勿输入个人密钥。默认构建和桌面快捷方式仍走原有后端。
+
+旧库往返测试由 Rust 在临时目录建立两个话题，依次交给 Python、Rust、Python 读写。不要指定实际聊天目录。凭据测试只用虚拟值，Windows 往返测试使用随机的 `SpeakingPractice.Test.<UUID>` 服务名，窗口内使用内存凭据。HTTPS 测试以模拟连接替代远端服务。
+
+在 `backend/` 运行以下命令，单独比对旧版 Node 和 Python 常驻语音进程。需要事先准备好 `src-tauri/speech/`。脚本只在内存中处理固定测试样本，输出文本、进度、帧数和耗时。首次加载和复用的耗时分开看。
+
+```powershell
+& $python -u tests/compare_speech.py
+```
+
+隔离宿主的 Python 业务进程只加载标准库和项目源码。对照脚本另用 NumPy 构造和比较样本。开发期的模型子进程用基础解释器以 `-I -B -S` 启动，只追加仓库源码和项目虚拟环境的依赖目录，在指定资源目录加载模型。以下冻结试验仍是早期探针，独立于常驻语音进程。
 
 ## T002 语音冻结试验
 
@@ -47,4 +58,4 @@ node scripts/check-python-host.cjs
 
 断网后从冻结目录运行 `powershell.exe -NoProfile -File .\verify-offline.ps1`。脚本核对目录清单、运行时、模型输出和进程退出，输出 JSON。请将报告保存到冻结目录以外。清单用于发现文件遗漏或损坏。目标机未安装开发环境及已断网这两项需单独核实。
 
-Sherpa ONNX 1.12.36 的 Windows 绑定校验中文绝对路径时可能报告模型不存在。模型子进程按程序所在位置解析资源目录，在专用进程里切到此目录，再向绑定传递固定的 ASCII 文件名。后续接入常驻模型进程时也要隔离这一步，避免影响业务进程。
+Sherpa ONNX 1.12.36 的 Windows 绑定校验中文绝对路径时可能报告模型不存在。模型子进程按程序所在位置解析资源目录，在专用进程里切到此目录，再向绑定传递固定的 ASCII 文件名。三个常驻模型进程启动时将工作目录设为同一个资源目录，不改变业务进程的工作目录。
