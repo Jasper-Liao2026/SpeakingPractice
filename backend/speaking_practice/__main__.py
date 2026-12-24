@@ -10,7 +10,11 @@ from speaking_practice.server import run
 
 if __name__ == "__main__":
     try:
-        run(sys.stdin.buffer, sys.stdout.buffer)
+        run(
+            sys.stdin.buffer,
+            sys.stdout.buffer,
+            fixture_speech=sys.argv[1:] == ["--fixture-speech"],
+        )
     except (EOFError, OSError, ValueError, RecursionError, ExceptionGroup):
         # 连接出现不可恢复的错误，让宿主唤醒本代全部等待者。
         sys.exit(2)

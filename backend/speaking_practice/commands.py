@@ -1,4 +1,4 @@
-"""隔离宿主使用临时 SQLite 和本地 WAV。云端和模型仍返回固定测试结果。"""
+"""隔离开发入口。使用真实存储与本地识别，云端和回复合成仍为测试替身。"""
 
 import asyncio
 import io
@@ -6,17 +6,29 @@ import wave
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
 
 from .errors import Rejected
-from .speech.wav import validate_recording
+from .jobs import Job, Jobs
+from .preview import Preview, Recognizer
+from .providers.http import CloudError
+from .providers.vault import Vault
+from .settings import Settings
+from .speech import SpeechError
+from .speech.service import NO_ENGLISH
 from .storage.store import Storage, Store
 
 Args = dict[str, Any]
 Progress = Callable[[object], Awaitable[None]]
-Configured = Callable[[str], Awaitable[bool]]
-TRANSCRIPT = "I go shopping."
 ANSWER = "Pretty good!"
+
+
+async def _verify_fixture(key: str) -> None:
+    if key not in ("mock-key", "mock-new"):
+        raise CloudError("隔离测试验证失败。")
+
+
+def speech_error(error: SpeechError) -> Rejected:
+    return Rejected("no_english" if str(error) == NO_ENGLISH else "speech")
 
 
 def _tone() -> bytes:
@@ -32,92 +44,49 @@ TONE = _tone()
 
 
 class Sandbox:
-    def __init__(self, configured: Configured, root: Path):
-        self.configured = configured
+    def __init__(self, vault: Vault, root: Path, speech: Recognizer):
         self.storage = Storage(root, sandbox=True)
+        self.jobs = Jobs(self.storage)
+        self.preview = Preview(self.storage, speech)
+        self.settings = Settings(
+            self.storage, vault, _verify_fixture, self.jobs.revoke, self._topic
+        )
+        self.speech = speech
         self.sentences: dict[str, bool] = {}
-        self.chats: set[str] = set()
-        self.draft: str | None = None
-        self.recording = b""
-        self.config_lock = asyncio.Lock()
-        self.preview_lock = asyncio.Lock()
-        self.flags: dict[str, bool] = {}
 
-    async def _configured(self, slot: str) -> bool:
-        if slot in self.flags:
-            return self.flags[slot]
-        return await self.configured(slot)
+    async def _topic(self) -> None:
+        async with self.preview.lock:
+            current = await self.storage.run(Store.settings)
+            await self.storage.run(Store.configure, {"topic": current["topic"] + 1})
+            self.preview.invalidate()
 
-    async def _configure(self, args: Args) -> object:
-        action, value = args.get("action"), args.get("value")
-        if not isinstance(value, str) or not isinstance(args.get("secretId"), str):
-            raise Rejected("invalid")
-        settings = await self.storage.run(Store.settings)
-        changes: Args = {}
-        match action:
-            case "test" | "deepseek":
-                # 不保留传入的值，模拟槽位只记录有无配置。
-                if action == "deepseek":
-                    self.flags["deepseek"] = True
-                if not await self._configured("deepseek"):
-                    raise Rejected("settings")
-                return await self.storage.run(Store.configure, {}, True)
-            case "clearKey":
-                self.flags["deepseek"] = False
-            case "soe" | "clearSoe" | "disable":
-                changes["consent"] = None
-                if action != "disable":
-                    self.flags["soe"] = action == "soe"
-            case "enable":
-                if not await self._configured("soe"):
-                    raise Rejected("settings")
-                changes["consent"] = settings["consent"] or str(uuid4())
-            case "level" if value in ("A1", "B1", "C1"):
-                changes["level"] = value
-            case "english":
-                changes["english"] = value == "true"
-            case "topic":
-                changes["topic"] = settings["topic"] + 1
-                async with self.preview_lock:
-                    await self.storage.run(Store.configure, changes)
-                    self.draft, self.recording = None, b""
-                return None
-            case _:
-                raise Rejected("settings")
-        if changes:
-            await self.storage.run(Store.configure, changes)
-        return None
+    async def _chat(self, key: str, progress: Progress) -> Args:
+        rid = ""
 
-    async def _chat(self, msg: Args, progress: Progress) -> Args:
-        key = msg["id"]
-        if msg["role"] != "user" or msg["replied"] or key in self.chats:
-            raise Rejected()
-        self.chats.add(key)
-        rid = str(uuid4())
-        committed = False
-        try:
+        async def stream(job: Job) -> str:
+            nonlocal rid
+            rid = job.version
             for delta in ("Pretty ", "good!"):
+                job.check()
                 await progress({"id": rid, "delta": delta})
+            job.check()
             self.sentences[rid] = False
             await progress({"id": rid, "index": 0})
-            # 模拟末帧延迟，允许音频、快照或取消请求在对话结束前进入。
+            # 契约样例允许首句先于对话末帧返回。
             await asyncio.sleep(0.12)
-            reply = await self.storage.run(Store.reply, key, rid, ANSWER)
-            committed = True
-            return {**reply, "sentences": [ANSWER]}
-        finally:
-            self.chats.discard(key)
-            if not committed:
-                self.sentences.pop(rid, None)
+            return ANSWER
 
-    async def _process(self, msg: Args, stage: object) -> Args:
-        if not isinstance(stage, str):
-            raise Rejected
-        value: object
-        ai = msg["role"] == "assistant"
-        match stage:
-            case "analyze" if msg["voice"] and msg["text"]:
-                value = {
+        try:
+            reply = await self.jobs.run(key, "chat", stream)
+            return {**reply, "sentences": [ANSWER]}
+        except BaseException:
+            self.sentences.pop(rid, None)
+            raise
+
+    async def _compute(self, job: Job) -> object:
+        match job.stage:
+            case "analyze":
+                return {
                     "grammar": {"score": 0, "reason": "示例"},
                     "structure": {"score": None, "reason": "示例", "invalid": True},
                     "issues": [],
@@ -125,87 +94,66 @@ class Sandbox:
                     "badIssues": False,
                     "rewrite": "I went shopping.",
                 }
-            case "soe" if msg["detected"] and msg["consent"]:
-                value = {"accuracy": 0, "fluency": None}
-            case "synthesize" if ai and not msg["audio"]:
-                value = TONE
-            case "translate" if ai and msg["translation"] is None:
-                value = "很好！"
-            case "detect" if msg["voice"] and not msg["detected"]:
-                value = True
-            case "transcribe" if msg["detected"] and not msg["text"]:
-                value = TRANSCRIPT
+            case "soe":
+                return {"accuracy": 0, "fluency": None}
+            case "synthesize":
+                return TONE
+            case "translate":
+                return "很好！"
+            case "detect" | "transcribe":
+                wav = await self.storage.run(Store.audio, job.row["id"])
+                job.check()
+                try:
+                    if job.stage == "detect":
+                        return await self.speech.detect(wav)
+                    return await self.speech.transcribe(wav)
+                except SpeechError as error:
+                    raise speech_error(error) from None
+                except ValueError:
+                    raise Rejected("audio") from None
             case _:
-                raise Rejected()
-        return await self.storage.run(Store.stage, msg["id"], stage, value)
+                raise Rejected
 
     async def dispatch(
         self, op: str, args: Args, wav: bytes, progress: Progress
     ) -> object:
         if op == "snapshot":
-            deepseek = await self._configured("deepseek")
-            soe = await self._configured("soe")
-            snapshot = await self.storage.run(Store.snapshot)
-            return {**snapshot, "deepseek": deepseek, "soe": soe}
+            return await self.settings.snapshot()
         if op == "configure":
-            async with self.config_lock:
-                return await self._configure(args)
+            return await self.settings.configure(args)
         if op == "add":
             text = args.get("text")
             if not isinstance(text, str):
                 raise Rejected("empty")
             return await self.storage.run(Store.add, text)
         if op == "begin_preview":
-            async with self.preview_lock:
-                self.draft, self.recording = str(uuid4()), b""
-                return self.draft
+            return await self.preview.begin()
         if op == "remove" and "id" in args and args["id"] is None:
-            async with self.preview_lock:
-                await self.storage.run(Store.remove, None)
+            async with self.preview.lock:
+                await self.jobs.remove(None)
                 self.sentences.clear()
-                self.draft, self.recording = None, b""
+                self.preview.invalidate()
             return None
         key = args.get("id")
         if not isinstance(key, str) or not key:
             raise Rejected("invalid")
         if op == "remove":
-            await self.storage.run(Store.remove, key)
+            await self.jobs.remove(key)
             self.sentences.pop(key, None)
             return None
         if op == "discard_preview":
-            async with self.preview_lock:
-                if self.draft == key:
-                    self.draft, self.recording = None, b""
+            await self.preview.discard(key)
             return None
         if op == "preview":
-            if self.draft != key or self.recording:
-                raise Rejected()
             try:
-                validate_recording(wav)
-            except ValueError:
-                raise Rejected("invalid") from None
-            if not any(wav[44:]):
-                self.draft = None
-                return None
-            await progress("I go")
-            if self.draft != key or self.recording:
-                raise Rejected()
-            self.recording = wav
-            return TRANSCRIPT
+                return await self.preview.preview(key, wav, progress)
+            except SpeechError as error:
+                raise speech_error(error) from None
         if op == "confirm_preview":
-            async with self.preview_lock:
-                if self.draft != key or not self.recording:
-                    raise Rejected()
-                try:
-                    result = await self.storage.run(
-                        Store.add, TRANSCRIPT, self.recording, args.get("consent")
-                    )
-                except asyncio.CancelledError:
-                    # 存储线程可能已提交。此时仅允许通过快照确认。
-                    self.draft, self.recording = None, b""
-                    raise
-                self.draft, self.recording = None, b""
-                return result
+            consent = args.get("consent")
+            if consent is not None and not isinstance(consent, str):
+                raise Rejected("invalid")
+            return await self.preview.confirm(key, consent)
         if op == "sentence_audio":
             if (
                 self.sentences.get(key) is not False
@@ -217,9 +165,14 @@ class Sandbox:
             return TONE
         if op == "audio":
             return await self.storage.run(Store.audio, key)
-        msg = await self.storage.run(Store.require, key)
         if op == "stream_chat":
-            return await self._chat(msg, progress)
+            return await self._chat(key, progress)
+        if op == "process":
+            stage = args.get("stage")
+            if not isinstance(stage, str) or stage == "chat":
+                raise Rejected
+            return await self.jobs.run(key, stage, self._compute)
+        msg = await self.storage.run(Store.require, key)
         if (
             op == "finish_audio"
             and key in self.sentences
@@ -234,6 +187,4 @@ class Sandbox:
             return None
         if op == "example" and msg["report"] and msg["report"]["rewrite"]:
             return TONE
-        if op == "process":
-            return await self._process(msg, args.get("stage"))
         raise Rejected()

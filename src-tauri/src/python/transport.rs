@@ -1,5 +1,5 @@
 //! 双向管道按代隔离。读写线程只拥有管道，子进程的退出和回收由宿主负责。
-use super::vault::{Request, Vault};
+use super::vault::{Request, SandboxVault, Vault};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -84,6 +84,28 @@ struct Pending {
     done: oneshot::Sender<Result<Vec<u8>>>,
 }
 
+pub(super) enum Cancel<'a> {
+    Clear,
+    Message(&'a str),
+    Preview(&'a str),
+}
+
+impl Cancel<'_> {
+    fn matches(&self, pending: &Pending) -> bool {
+        let preview = pending.op == "preview";
+        let message = matches!(
+            pending.op.as_str(),
+            "process" | "stream_chat" | "sentence_audio" | "finish_audio" | "audio" | "example"
+        );
+        // 已开始的提交由 Python 串行处理，不能把结果未知的写入报告为已取消。
+        match self {
+            Self::Clear => preview || message,
+            Self::Message(id) => message && pending.owner.as_deref() == Some(id),
+            Self::Preview(id) => preview && pending.owner.as_deref() == Some(id),
+        }
+    }
+}
+
 fn is_wav(op: &str) -> bool {
     matches!(op, "audio" | "example" | "sentence_audio")
 }
@@ -94,6 +116,14 @@ fn error(code: Option<&str>) -> &'static str {
         Some("cancelled") => CANCELLED,
         Some("invalid") => INVALID,
         Some("settings") => "设置项无效。",
+        Some("missing_deepseek") => "请先在设置中保存 DeepSeek 密钥。",
+        Some("missing_soe") => "请先保存腾讯云凭据。",
+        Some("verification") => "DeepSeek 密钥无效或无权访问，请在设置中更换。",
+        Some("invalid_key") => "请输入有效的密钥，检查是否包含空格或换行。",
+        Some("invalid_secret_id") => "请检查腾讯云 SecretId。",
+        Some("speech") => "本地语音组件不可用，请重试。若仍失败，请重新安装完整应用。",
+        Some("no_english") => "未识别到英语，请重试或靠近麦克风重新录音。",
+        Some("silent") => "未检测到有效人声，请重新录制。",
         Some("vault") => "无法访问 Windows 凭据管理器，请检查系统凭据服务后重试。",
         Some("storage") => "无法读写本地记录，请检查磁盘空间和目录权限。",
         Some("incompatible") => "本地记录格式异常，已停止写入，请保留数据目录并检查。",
@@ -162,16 +192,11 @@ impl Router {
         Ok(answer)
     }
 
-    fn cancel(&mut self, generation: &str, owner: Option<&str>) -> Result<()> {
+    fn cancel(&mut self, generation: &str, target: Cancel<'_>) -> Result<()> {
         let ids: Vec<_> = self
             .waiting
             .iter()
-            .filter_map(|(&id, p)| {
-                (p.op != "hello"
-                    && !p.cancelled
-                    && owner.is_none_or(|key| p.owner.as_deref() == Some(key)))
-                .then_some(id)
-            })
+            .filter_map(|(&id, p)| (!p.cancelled && target.matches(p)).then_some(id))
             .collect();
         for request in ids {
             self.chunks.retain(|(id, _)| *id != request);
@@ -288,17 +313,22 @@ impl Pipes {
 
     fn vault_worker(
         self: &Arc<Self>,
-        execute: impl Fn(Request) -> Value + Send + 'static,
+        entries: SandboxVault,
+        execute: impl Fn(&Vault, Request) -> Value + Send + 'static,
     ) -> mpsc::SyncSender<(Header, Request)> {
         // 系统调用可能阻塞。一个有界队列串行执行，等待期间不持有管道路由锁。
         let (tx, rx) = mpsc::sync_channel::<(Header, Request)>(64);
         let pipes = self.clone();
         thread::spawn(move || {
             for (mut head, request) in rx {
-                if pipes.router.lock().unwrap().closed {
-                    break;
-                }
-                head.data = execute(request);
+                head.data = {
+                    let vault = entries.0.lock().unwrap();
+                    // 等待同一宿主的上一代凭据操作后，须复查本代连接仍有效。
+                    if pipes.router.lock().unwrap().closed {
+                        break;
+                    }
+                    execute(&vault, request)
+                };
                 let mut router = pipes.router.lock().unwrap();
                 if router.closed {
                     break;
@@ -314,9 +344,13 @@ impl Pipes {
         tx
     }
 
-    fn read(self: &Arc<Self>, mut stdout: impl Read, generation: &str) -> Result<()> {
-        let entries = Vault::sandbox();
-        let vault = self.vault_worker(move |request| entries.execute(request));
+    fn read(
+        self: &Arc<Self>,
+        mut stdout: impl Read,
+        generation: &str,
+        entries: SandboxVault,
+    ) -> Result<()> {
+        let vault = self.vault_worker(entries, Vault::execute);
         loop {
             let (header, payload) = Header::read(&mut stdout, generation)?;
             if header.kind == "vault" {
@@ -367,12 +401,17 @@ pub struct Transport {
 }
 
 impl Transport {
-    pub fn new(stdin: ChildStdin, stdout: ChildStdout, generation: String) -> Self {
+    pub fn new(
+        stdin: ChildStdin,
+        stdout: ChildStdout,
+        generation: String,
+        vault: SandboxVault,
+    ) -> Self {
         let pipes = Arc::new(Pipes::default());
         let reader = pipes.clone();
         let expected = generation.clone();
         thread::spawn(move || {
-            let _ = reader.read(stdout, &expected);
+            let _ = reader.read(stdout, &expected, vault);
             reader.close();
         });
         let writer = pipes.clone();
@@ -434,13 +473,13 @@ impl Transport {
     pub fn close(&self) {
         self.pipes.close();
     }
-    pub fn cancel(&self, id: Option<&str>) {
+    pub fn cancel(&self, target: Cancel<'_>) {
         let result = self
             .pipes
             .router
             .lock()
             .unwrap()
-            .cancel(&self.generation, id);
+            .cancel(&self.generation, target);
         if result.is_err() {
             self.close();
         } else {

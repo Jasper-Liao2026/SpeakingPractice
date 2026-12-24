@@ -13,13 +13,13 @@ fn missing_runtime_and_failed_handshake_never_open_storage() {
         let mut missing = Launch::development().unwrap();
         missing.executable = dir.path().join("missing.exe");
         assert!(matches!(
-            Session::start(missing, dir.path()).await,
+            Session::start(missing, dir.path(), SandboxVault::default()).await,
             Err(START)
         ));
         let mut wrong = Launch::development().unwrap();
         wrong.models = dir.path().join("missing-speech");
         assert!(matches!(
-            Session::start(wrong, dir.path()).await,
+            Session::start(wrong, dir.path(), SandboxVault::default()).await,
             Err(HANDSHAKE)
         ));
         assert_eq!(dir.path().read_dir().unwrap().count(), 0);
@@ -57,6 +57,55 @@ fn restart_only_on_snapshot_and_never_replay_writes() {
         assert_eq!(host.json("snapshot", json!({})).await, Err(RESTART));
         host.shutdown().await;
         assert_eq!(host.json("snapshot", json!({})).await, Err(OFFLINE));
+    });
+}
+
+#[test]
+fn vault_lives_across_backend_restart_but_not_across_hosts() {
+    block_on(async {
+        let host = Host::default();
+        let initial = host.json("snapshot", json!({})).await.unwrap();
+        assert_eq!(initial["deepseek"], true);
+        assert_eq!(initial["soe"], true);
+        for (action, value, id) in [
+            ("deepseek", "mock-new", ""),
+            ("enable", "", ""),
+            ("clearSoe", "", ""),
+        ] {
+            host.json(
+                "configure",
+                json!({"action":action,"value":value,"secretId":id}),
+            )
+            .await
+            .unwrap();
+        }
+        let saved = host.json("snapshot", json!({})).await.unwrap();
+        assert_eq!(saved["soe"], false);
+        assert_eq!(saved["settings"]["consent"], Value::Null);
+        assert_eq!(saved["messages"].as_array().unwrap().len(), 1);
+        // 关闭第一代连接，下一次快照使用新的 Python 进程。
+        host.0.lock().await.session.take();
+        assert_eq!(host.json("snapshot", json!({})).await.unwrap(), saved);
+        let entries = host.0.lock().await.vault.clone();
+        let read = super::super::vault::Request::parse("read", json!({"slot":"deepseek"})).unwrap();
+        assert_eq!(
+            entries.0.lock().unwrap().execute(read),
+            json!({"value":"mock-new"})
+        );
+        assert_eq!(
+            host.json(
+                "configure",
+                json!({"action":"test","value":"","secretId":""})
+            )
+            .await
+            .unwrap(),
+            Value::Null
+        );
+        host.shutdown().await;
+
+        let other = Host::default();
+        assert_eq!(other.json("snapshot", json!({})).await.unwrap(), initial);
+        other.shutdown().await;
     });
 }
 

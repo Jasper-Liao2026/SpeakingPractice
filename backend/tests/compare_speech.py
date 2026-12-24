@@ -7,14 +7,19 @@ import struct
 import subprocess
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from time import perf_counter
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from speaking_practice.commands import Sandbox
+from speaking_practice.protocol import Frame
+from speaking_practice.providers.vault import Vault
 from speaking_practice.speech import Speech
 from speaking_practice.speech.frames import MAX_FRAME, PARTIAL
 from speaking_practice.speech.wav import RATE, header, validate_wav
+from speaking_practice.storage.store import Store
 
 ROOT = Path(__file__).resolve().parents[2] / "src-tauri/speech"
 SAMPLES = ["Yesterday I go shopping.", "Pretty good!"]
@@ -76,6 +81,41 @@ def recording(seconds: int, *clips: tuple[int, bytes]) -> bytes:
 
 def elapsed(start: float) -> int:
     return round((perf_counter() - start) * 1000)
+
+
+async def check_preview(
+    speech: Speech, wav: bytes, expected: str, partials: list[str]
+) -> None:
+    """复用对照样本走命令层，只有确认时才允许写入测试目录。"""
+
+    async def deny(_frame: Frame) -> None:
+        raise AssertionError("录音预览不能访问凭据")
+
+    events: list[object] = []
+
+    async def progress(value: object) -> None:
+        events.append(value)
+
+    with TemporaryDirectory() as temp:
+        root = Path(temp)
+        app = Sandbox(Vault("test", deny), root, speech)
+        try:
+            key = await app.dispatch("begin_preview", {}, b"", progress)
+            text = await app.dispatch("preview", {"id": key}, wav, progress)
+            assert text == expected and events == partials
+            assert not list(root.iterdir())
+            counts = speech._vad.request, speech._asr.request
+            row = await app.dispatch("confirm_preview", {"id": key}, b"", progress)
+            assert isinstance(row, dict) and row["text"] == text
+            assert row["detected"] and row["seconds"] == 60
+            assert await app.dispatch("audio", {"id": row["id"]}, b"", progress) == wav
+            assert (await app.storage.run(Store.snapshot))["messages"] == [row]
+            assert counts == (speech._vad.request, speech._asr.request)
+            print(
+                "preview: 60s, 2 partials, 1 saved, original WAV, no repeat inference"
+            )
+        finally:
+            await app.storage.close()
 
 
 async def compare(old: Node, new: Speech) -> None:
@@ -164,6 +204,8 @@ async def compare(old: Node, new: Speech) -> None:
         assert [s.lower() for s in before] == [s.lower() for s in after]
         assert len(after) == max(0, len(expected) - 1)
         assert all(text.startswith(part + " ") for part in after)
+        if label == "60s":
+            await check_preview(new, wav, text, after)
         assert "".join(c for c in text.lower() if c.isalnum()) == "".join(
             c for c in "".join(expected).lower() if c.isalnum()
         )

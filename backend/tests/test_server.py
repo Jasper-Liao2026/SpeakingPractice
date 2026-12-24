@@ -13,6 +13,9 @@ import pytest
 
 from speaking_practice.protocol import MAX_BLOCK, Frame
 from speaking_practice.server import HELLO, MAX_INPUT, VAULT_START, Server, handshake
+from speaking_practice.speech import SpeechError
+from speaking_practice.speech.service import NO_ENGLISH
+from speaking_practice.storage.store import Store
 
 BASE = Path(__file__).resolve().parents[2] / "specs/002-python-backend/baseline"
 
@@ -27,7 +30,7 @@ class Client:
 
     def __init__(self, root: Path):
         self.hello = start(root)
-        self.server = Server(self.hello)
+        self.server = Server(self.hello, fixture_speech=True)
         self.group = asyncio.TaskGroup()
         self.last = 1
         self.last_vault = VAULT_START - 1
@@ -143,6 +146,84 @@ def test_large_data_and_explicit_clear(tmp_path: Path) -> None:
             assert (await client.send("audio", {"id": msg["id"]}))["result"] == blob
             await client.send("remove", {"id": None})
             assert (await client.send("snapshot", {}))["result"]["messages"] == []
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("action", ["topic", "clear"])
+def test_reset_only_invalidates_draft_after_storage_success(
+    tmp_path: Path, action: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def failed(*_args: object) -> None:
+        raise OSError
+
+    async def exercise() -> None:
+        async with Client(tmp_path) as client:
+            old = (await client.send("add", {"text": "keep"}))["result"]
+            key = (await client.send("begin_preview", {}))["result"]
+            await client.send("preview", {"id": key}, (BASE / "16000.wav").read_bytes())
+            change = {"action": "topic", "value": "", "secretId": ""}
+            with monkeypatch.context() as patch:
+                if action == "topic":
+                    patch.setattr(Store, "configure", failed)
+                    result = await client.send("configure", change)
+                else:
+                    patch.setattr(Store, "remove", failed)
+                    result = await client.send("remove", {"id": None})
+                assert result == {"error": "storage"}
+            assert client.server.commands.preview._require(key).ready
+            if action == "topic":
+                assert (await client.send("configure", change))["result"] is None
+            else:
+                assert (await client.send("remove", {"id": None}))["result"] is None
+            assert (await client.send("confirm_preview", {"id": key})) == {
+                "error": "cancelled"
+            }
+            state = (await client.send("snapshot", {}))["result"]
+            assert state["messages"] == ([old] if action == "topic" else [])
+            assert state["settings"]["topic"] == (2 if action == "topic" else 1)
+            assert not list((tmp_path / "audio").iterdir())
+
+    asyncio.run(exercise())
+
+
+def test_legacy_recording_only_recognized_on_demand(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def exercise() -> None:
+        wav = (BASE / "16000.wav").read_bytes()
+        async with Client(tmp_path) as client:
+            storage = client.server.commands.storage
+            row = await storage.run(Store.add, "legacy", wav)
+            key = row["id"]
+            await storage.run(Store.stage, key, "transcribe", "")
+            await storage.run(Store.stage, key, "detect", False)
+        async with Client(tmp_path) as client:
+            state = (await client.send("snapshot", {}))["result"]
+            assert (
+                not state["messages"][0]["detected"]
+                and not state["messages"][0]["text"]
+            )
+            args = {"id": key, "stage": "transcribe"}
+            assert await client.send("process", args) == {"error": "cancelled"}
+            detected = await client.send("process", {"id": key, "stage": "detect"})
+            assert detected["result"]["detected"] and not detected["result"]["text"]
+
+            async def empty(_wav: bytes) -> str:
+                raise SpeechError(NO_ENGLISH)
+
+            with monkeypatch.context() as patch:
+                patch.setattr(client.server.speech, "transcribe", empty)
+                assert await client.send("process", args) == {"error": "no_english"}
+            failed = (await client.send("snapshot", {}))["result"]["messages"][0]
+            assert failed["errors"] == {"transcribe": NO_ENGLISH}
+            updated = (await client.send("process", args))["result"]
+            assert updated["text"] == "I go shopping." and not updated["errors"]
+            assert await client.send("process", args) == {"error": "cancelled"}
+            assert (await client.send("audio", {"id": key}))["result"] == wav
+            assert (await client.send("snapshot", {}))["result"]["messages"] == [
+                updated
+            ]
 
     asyncio.run(exercise())
 

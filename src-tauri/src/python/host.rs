@@ -1,4 +1,8 @@
-use super::{transport::Transport, Result};
+use super::{
+    transport::{Cancel, Transport},
+    vault::SandboxVault,
+    Result,
+};
 use serde_json::{json, Value};
 use std::{
     fs, io,
@@ -90,11 +94,13 @@ struct Session {
 }
 
 impl Session {
-    async fn start(launch: Launch, root: &Path) -> Result<Self> {
+    async fn start(launch: Launch, root: &Path, vault: SandboxVault) -> Result<Self> {
         let mut cmd = Command::new(&launch.executable);
-        cmd.args(["-I", "-B", "-S"])
-            .arg(&launch.entry)
-            .current_dir(root)
+        cmd.args(["-I", "-B", "-S"]).arg(&launch.entry);
+        // 旧版契约使用固定的 WAV 和转写，隔离窗口仍加载本机识别模型。
+        #[cfg(test)]
+        cmd.arg("--fixture-speech");
+        cmd.current_dir(root)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -116,6 +122,7 @@ impl Session {
             child.stdin.take().unwrap(),
             child.stdout.take().unwrap(),
             Uuid::new_v4().to_string(),
+            vault,
         );
         let session = Self {
             pipe: Arc::new(pipe),
@@ -155,6 +162,7 @@ impl Drop for Session {
 struct State {
     session: Option<Session>,
     root: Option<TempDir>,
+    vault: SandboxVault,
     attempts: u8,
     stopped: bool,
 }
@@ -191,7 +199,8 @@ impl Host {
             );
         }
         let root = state.root.as_ref().ok_or(START)?;
-        let session = Session::start(Launch::development()?, root.path()).await?;
+        let session =
+            Session::start(Launch::development()?, root.path(), state.vault.clone()).await?;
         let pipe = session.pipe.clone();
         state.session = Some(session);
         Ok(pipe)
@@ -205,11 +214,16 @@ impl Host {
         events: Option<Channel<Value>>,
     ) -> Result<(Value, Vec<u8>)> {
         let pipe = self.connection(op).await?;
-        if matches!(op, "remove" | "discard_preview") {
-            pipe.cancel(args["id"].as_str());
+        match (op, args.get("id")) {
+            ("remove", Some(Value::Null)) => pipe.cancel(Cancel::Clear),
+            ("remove", Some(Value::String(id))) => pipe.cancel(Cancel::Message(id)),
+            ("discard_preview", Some(Value::String(id))) => pipe.cancel(Cancel::Preview(id)),
+            _ => {}
         }
+        // 预览顺序执行 VAD 和 ASR，两个进程各有 90 秒的超时上限。
+        let timeout = if op == "preview" { 190 } else { 100 };
         let result = pipe
-            .call(op, args, wav, events, Duration::from_secs(100))
+            .call(op, args, wav, events, Duration::from_secs(timeout))
             .await;
         if pipe.closed() {
             let mut state = self.0.lock().await;

@@ -13,6 +13,8 @@ from .commands import Sandbox
 from .errors import Rejected
 from .protocol import MAX_BLOCK, Frame, encode, read_frame
 from .providers.vault import VAULT_START, Vault, VaultError
+from .speech import Speech
+from .speech.service import Progress
 
 HELLO = {
     "build": "sandbox-1",
@@ -83,18 +85,20 @@ class Call:
     ) -> None:
         self.interruptible = False
         head = self.first
+        # 帧入队后，即使业务子任务在等待写回时作废，终态仍须使用下一序号。
+        seq = self.next_reply
+        self.next_reply += 1
         await self.writer.send(
             Frame(
                 head.generation,
                 head.request,
                 head.operation,
                 kind,
-                self.next_reply,
+                seq,
                 data,
                 block,
             )
         )
-        self.next_reply += 1
 
     async def progress(self, value: object) -> None:
         self.check_active()
@@ -140,8 +144,23 @@ class Call:
         await self.send("success", {"bytes": len(payload), "format": fmt})
 
 
+class _FixtureSpeech:
+    """仅供命令契约重放。网页和管道不能切换识别器。"""
+
+    async def detect(self, wav: bytes) -> bool:
+        return any(wav[44:])
+
+    async def transcribe(self, wav: bytes, progress: Progress | None = None) -> str:
+        if progress:
+            await progress("I go")
+        return "I go shopping."
+
+    async def close(self) -> None:
+        pass
+
+
 class Server:
-    def __init__(self, hello: Frame):
+    def __init__(self, hello: Frame, *, fixture_speech: bool = False):
         self.writer = Writer()
         self.generation = hello.generation
         self.latest = hello.request
@@ -150,7 +169,10 @@ class Server:
         self.discarded: deque[tuple[int, str]] = deque(maxlen=MAX_REQUESTS)
         args = hello.data["args"]
         assert isinstance(args, dict)
-        self.commands = Sandbox(self.vault.configured, Path(args["root"]))
+        self.speech = (
+            _FixtureSpeech() if fixture_speech else Speech(Path(args["models"]))
+        )
+        self.commands = Sandbox(self.vault, Path(args["root"]), self.speech)
 
     def accept(self, frame: Frame, group: asyncio.TaskGroup) -> None:
         _check(frame.generation == self.generation)
@@ -207,7 +229,7 @@ class Server:
         try:
             await self._serve(hello, source, sink)
         finally:
-            await self.commands.storage.close()
+            await asyncio.gather(self.speech.close(), self.commands.storage.close())
 
     async def _serve(self, hello: Frame, source: BinaryIO, sink: BinaryIO) -> None:
         async with asyncio.TaskGroup() as group:
@@ -249,7 +271,7 @@ def handshake(hello: Frame) -> None:
         _check(folder.is_absolute() and folder.is_dir())
 
 
-def run(source: BinaryIO, sink: BinaryIO) -> None:
+def run(source: BinaryIO, sink: BinaryIO, *, fixture_speech: bool = False) -> None:
     hello = read_frame(source)
     if hello is None:
         raise EOFError
@@ -258,4 +280,4 @@ def run(source: BinaryIO, sink: BinaryIO) -> None:
     assert isinstance(args, dict)
     root = Path(args["root"])
     _check(root == Path.cwd() and root.name.startswith("SpeakingPractice-test-"))
-    asyncio.run(Server(hello).serve(hello, source, sink))
+    asyncio.run(Server(hello, fixture_speech=fixture_speech).serve(hello, source, sink))

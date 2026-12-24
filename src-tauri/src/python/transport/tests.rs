@@ -63,7 +63,10 @@ fn dropped_channel_does_not_break_other_requests() {
                 .unwrap(),
         );
     }
-    assert_eq!(pipes.read(&frames[..], "run"), Err(OFFLINE)); // 读到测试流末尾
+    assert_eq!(
+        pipes.read(&frames[..], "run", SandboxVault::default()),
+        Err(OFFLINE)
+    ); // 读到测试流末尾
     for answer in [&mut first, &mut second] {
         assert_eq!(answer.try_recv().unwrap().unwrap(), b"null");
     }
@@ -79,15 +82,15 @@ fn cancel_before_or_during_upload() {
     assert_eq!(r.chunks.len(), 3);
     let (id, _) = r.control.pop_front().unwrap();
     assert_eq!(id, 1);
-    r.cancel("run", Some("b")).unwrap();
+    r.cancel("run", Cancel::Preview("b")).unwrap();
     assert_eq!(second.try_recv().unwrap(), Err(CANCELLED));
     assert!(r.control.is_empty());
     assert_eq!(r.chunks.len(), 2);
     let (_, block) = r.chunks.pop_front().unwrap();
     let (chunk, bytes) = Header::read(&mut &block[..], "run").unwrap();
     assert_eq!((chunk.seq, bytes.len()), (1, MAX_BLOCK));
-    r.cancel("run", None).unwrap();
-    r.cancel("run", None).unwrap();
+    r.cancel("run", Cancel::Clear).unwrap();
+    r.cancel("run", Cancel::Clear).unwrap();
     assert!(r.chunks.is_empty());
     assert_eq!(r.control.len(), 1);
     let (_, cancel) = r.control.pop_front().unwrap();
@@ -100,6 +103,36 @@ fn cancel_before_or_during_upload() {
     r.route(head(1, "error", 1, json!({"code":"internal"})), vec![])
         .unwrap();
     assert_eq!(first.try_recv().unwrap(), Err(CANCELLED));
+}
+
+#[test]
+fn cancellation_is_scoped_to_the_owning_operation() {
+    let mut r = Router::default();
+    let mut responses = vec![];
+    for (op, id) in [
+        ("preview", "a"),
+        ("process", "a"),
+        ("process", "b"),
+        ("configure", "a"),
+        ("snapshot", "a"),
+        ("confirm_preview", "a"),
+        ("remove", "a"),
+        ("add", "a"),
+    ] {
+        let mut h = request(id);
+        h.operation = op.into();
+        responses.push(r.start(h, &[], None).unwrap());
+    }
+    r.cancel("run", Cancel::Message("a")).unwrap();
+    assert_eq!(responses[1].try_recv().unwrap(), Err(CANCELLED));
+    assert_eq!(r.waiting.len(), 7);
+    r.cancel("run", Cancel::Preview("a")).unwrap();
+    assert_eq!(responses[0].try_recv().unwrap(), Err(CANCELLED));
+    assert_eq!(r.waiting.len(), 6);
+    r.cancel("run", Cancel::Clear).unwrap();
+    assert_eq!(responses[2].try_recv().unwrap(), Err(CANCELLED));
+    assert_eq!(r.waiting.len(), 5);
+    assert_eq!(r.control.len(), 5);
 }
 
 #[test]
@@ -155,12 +188,43 @@ fn virtual_vault_rejects_unknown_slots_operations_and_duplicate_ids() {
 }
 
 #[test]
+fn disconnected_vault_queue_cannot_replace_credentials() {
+    let pipes = Arc::new(Pipes::default());
+    let shared = SandboxVault::default();
+    let guard = shared.0.lock().unwrap();
+    let (executed, done) = mpsc::channel();
+    let tx = pipes.vault_worker(shared.clone(), move |entries, job| {
+        executed.send(()).unwrap();
+        entries.execute(job)
+    });
+    let mut h = head(
+        VAULT_START,
+        "vault",
+        0,
+        json!({"slot":"deepseek","value":"mock-new"}),
+    );
+    h.operation = "write".into();
+    let job = pipes.router.lock().unwrap().vault(h).unwrap();
+    assert!(tx.send(job).is_ok());
+    pipes.close();
+    drop(guard);
+    assert_eq!(
+        done.recv_timeout(Duration::from_secs(3)),
+        Err(mpsc::RecvTimeoutError::Disconnected)
+    );
+    let get = Request::parse("read", json!({"slot":"deepseek"})).unwrap();
+    assert_eq!(
+        shared.0.lock().unwrap().execute(get),
+        json!({"value":"mock-key"})
+    );
+}
+
+#[test]
 fn waiting_for_vault_does_not_block_command_responses() {
     let pipes = Arc::new(Pipes::default());
     let (started, waiting) = mpsc::channel();
     let (release, pause) = mpsc::channel();
-    let entries = Vault::sandbox();
-    let tx = pipes.vault_worker(move |request| {
+    let tx = pipes.vault_worker(SandboxVault::default(), move |entries, request| {
         started.send(()).unwrap();
         pause.recv_timeout(Duration::from_secs(3)).unwrap();
         entries.execute(request)

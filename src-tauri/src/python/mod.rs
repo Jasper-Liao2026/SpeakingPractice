@@ -24,9 +24,17 @@ async fn configure(
     value: String,
     secret_id: String,
 ) -> Result<Value> {
-    // 测试入口不接收个人凭据。
-    if !secret_id.is_empty() || matches!(action.as_str(), "deepseek" | "soe") {
-        return Err("隔离测试不保存密钥。");
+    // 仅放行约定的虚拟凭据，其他密钥不进入 Python 管道。
+    let allowed = match action.as_str() {
+        "deepseek" => {
+            secret_id.is_empty()
+                && matches!(value.as_str(), "mock-key" | "mock-new" | "mock-invalid")
+        }
+        "soe" => secret_id == "mockId" && matches!(value.as_str(), "mock-key" | "mock-new"),
+        _ => secret_id.is_empty(),
+    };
+    if !allowed {
+        return Err("隔离测试仅接受指定的虚拟凭据。");
     }
     state
         .json(

@@ -1,6 +1,17 @@
 //! 两个固定槽位。服务名只由宿主决定，不从请求或网页读取。
 use keyring::{mock::MockCredential, Entry, Error};
 use serde_json::{json, Value};
+use std::sync::{Arc, Mutex};
+
+// 按窗口隔离。一次恢复前后的两个凭据线程共享同一把锁。
+#[derive(Clone)]
+pub(super) struct SandboxVault(pub(super) Arc<Mutex<Vault>>);
+
+impl Default for SandboxVault {
+    fn default() -> Self {
+        Self(Arc::new(Mutex::new(Vault::sandbox())))
+    }
+}
 
 enum Slot {
     DeepSeek,

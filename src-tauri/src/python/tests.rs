@@ -115,6 +115,65 @@ fn replay_legacy_commands() {
 }
 
 #[test]
+fn sandbox_accepts_only_virtual_credentials_and_rechecks_consent() {
+    let (_app, view, _rx) = window();
+    let snapshot = || invoke(&view, "snapshot", json!({})).unwrap();
+    let configure = |action: &str, value: &str, secret_id: &str| {
+        invoke(
+            &view,
+            "configure",
+            json!({"action":action,"value":value,"secretId":secret_id}),
+        )
+    };
+    assert_eq!(snapshot()["messages"], json!([]));
+    for (action, value, id) in [
+        ("deepseek", "other", ""),
+        ("deepseek", "mock-key", "mockId"),
+        ("soe", "mock-key", "other"),
+        ("soe", "other", "mockId"),
+        ("soe", "mock-invalid", "mockId"),
+    ] {
+        assert_eq!(
+            configure(action, value, id).unwrap_err(),
+            "隔离测试仅接受指定的虚拟凭据。"
+        );
+    }
+    configure("clearKey", "", "").unwrap();
+    assert_eq!(
+        configure("test", "", "").unwrap_err(),
+        "请先在设置中保存 DeepSeek 密钥。"
+    );
+    assert_eq!(
+        configure("deepseek", "mock-invalid", "").unwrap_err(),
+        "DeepSeek 密钥无效或无权访问，请在设置中更换。"
+    );
+    assert_eq!(snapshot()["deepseek"], false);
+    let greeting = configure("deepseek", "mock-new", "").unwrap();
+    assert_eq!(greeting["role"], "assistant");
+    assert!(configure("deepseek", "mock-invalid", "").is_err());
+    assert_eq!(configure("test", "", "").unwrap(), Value::Null);
+    configure("enable", "", "").unwrap();
+    let previous = snapshot()["settings"]["consent"].clone();
+    assert!(previous.is_string());
+    configure("soe", "mock-new", "mockId").unwrap();
+    assert_eq!(snapshot()["settings"]["consent"], Value::Null);
+    configure("enable", "", "").unwrap();
+    let fresh = snapshot()["settings"]["consent"].clone();
+    assert!(fresh.is_string() && fresh != previous);
+    configure("clearSoe", "", "").unwrap();
+    assert_eq!(
+        configure("enable", "", "").unwrap_err(),
+        "请先保存腾讯云凭据。"
+    );
+    let state = snapshot();
+    assert_eq!(state["messages"], json!([greeting]));
+    assert_eq!(state["soe"], false);
+    assert_eq!(state["settings"]["consent"], Value::Null);
+    assert!(!state.to_string().contains("mock-"));
+    assert!(!state.to_string().contains("mockId"));
+}
+
+#[test]
 fn transfers_large_json_and_pcm_and_requires_explicit_clear() {
     let (_app, view, _rx) = window();
     let send = |op: &str, args| invoke(&view, op, args).unwrap();

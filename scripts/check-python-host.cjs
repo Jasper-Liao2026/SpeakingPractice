@@ -102,6 +102,42 @@ async function until(fn, ms = 15000) {
   );
   assert.equal(bytes, 4844);
   console.log("WebView2", data.messages.length, data.messages[1].text, bytes);
+  // 真实窗口使用本机人声检测。只传入隔离的全零样本，不申请麦克风或开启云服务。
+  const silent = fs.readFileSync(
+    path.resolve(__dirname, "../specs/002-python-backend/baseline/16000.wav"),
+  );
+  silent.fill(0, 44);
+  const detected = await page.evaluate(async (wav) => {
+    const api = window.__TAURI_INTERNALS__;
+    const id = await api.invoke("begin_preview");
+    const channel = api.transformCallback(() => {});
+    try {
+      return await api.invoke("preview", {
+        id,
+        wav,
+        progress: "__CHANNEL__:" + channel,
+      });
+    } finally {
+      api.unregisterCallback(channel);
+    }
+  }, Array.from(silent));
+  assert.equal(detected, null);
+  assert.deepEqual((await snapshot()).messages, data.messages);
+  const workers = children(Number(python[0]));
+  assert.equal(workers.length, 1);
+  const configure = (action, value = "", secretId = "") =>
+    page.evaluate(
+      (args) => window.__TAURI_INTERNALS__.invoke("configure", args),
+      { action, value, secretId },
+    );
+  await configure("level", "C1");
+  await configure("enable");
+  assert.ok((await snapshot()).settings.consent);
+  await configure("soe", "mock-new", "mockId");
+  assert.equal((await snapshot()).settings.consent, null);
+  await configure("clearSoe");
+  assert.equal((await snapshot()).soe, false);
+  console.log("local VAD silence, isolated SOE revoked", workers);
   assert.deepEqual(children(first.pid), python);
   process.kill(Number(python[0]));
   await wait(350);
@@ -113,7 +149,12 @@ async function until(fn, ms = 15000) {
     const list = children(first.pid);
     return list.length === 1 && list[0] !== python[0] && list;
   });
-  assert.deepEqual((await snapshot()).messages, data.messages);
+  const recovered = await snapshot();
+  assert.deepEqual(recovered.messages, data.messages);
+  assert.equal(recovered.soe, false);
+  assert.equal(recovered.settings.consent, null);
+  assert.equal(recovered.settings.level, "C1");
+  assert.deepEqual(children(Number(python[0])), []);
   console.log("recovered", after, await page.getByRole("alert").innerText());
   await page.getByLabel("关闭提示").click();
   await box.press("Enter");
