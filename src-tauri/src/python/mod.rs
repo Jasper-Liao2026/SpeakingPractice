@@ -1,6 +1,7 @@
 //! 隔离开发入口。编译时只注册一套命令，原版的存储与凭据模块不参与构建。
 mod host;
 mod transport;
+mod vault;
 
 use host::Host;
 use serde_json::{json, Value};

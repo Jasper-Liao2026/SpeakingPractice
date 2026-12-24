@@ -1,11 +1,12 @@
 //! 双向管道按代隔离。读写线程只拥有管道，子进程的退出和回收由宿主负责。
+use super::vault::{Request, Vault};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, VecDeque},
     io::{Read, Write},
     process::{ChildStdin, ChildStdout},
-    sync::{Arc, Condvar, Mutex},
+    sync::{mpsc, Arc, Condvar, Mutex},
     thread,
     time::Duration,
 };
@@ -93,6 +94,10 @@ fn error(code: Option<&str>) -> &'static str {
         Some("cancelled") => CANCELLED,
         Some("invalid") => INVALID,
         Some("settings") => "设置项无效。",
+        Some("vault") => "无法访问 Windows 凭据管理器，请检查系统凭据服务后重试。",
+        Some("storage") => "无法读写本地记录，请检查磁盘空间和目录权限。",
+        Some("incompatible") => "本地记录格式异常，已停止写入，请保留数据目录并检查。",
+        Some("audio") => "本地音频无法读取，请检查应用数据目录。",
         Some("empty") => "请输入有效消息，长文本请分段发送。",
         _ => "内部错误。",
     }
@@ -195,30 +200,25 @@ impl Router {
         Ok(())
     }
 
-    fn vault(&mut self, mut head: Header) -> Result<()> {
-        // T004 只模拟两个槽位的存在状态，禁止从这里读取任何系统凭据。
-        if head.request < VAULT_START
+    fn vault(&mut self, mut head: Header) -> Result<(Header, Request)> {
+        if self.closed
+            || head.request < VAULT_START
             || head.request <= self.last_vault
             || head.seq != 0
             || head.size != 0
-            || head.operation != "configured"
-            || (head.data != json!({"slot":"deepseek"}) && head.data != json!({"slot":"soe"}))
+            || head.kind != "vault"
         {
             return Err(OFFLINE);
         }
+        let request = Request::parse(&head.operation, head.data.take()).ok_or(OFFLINE)?;
         self.last_vault = head.request;
         head.kind = "vault_result".into();
-        head.data = json!({"value":true});
-        self.push(&head)
+        Ok((head, request))
     }
 
     fn route(&mut self, head: Header, payload: Vec<u8>) -> Result<Option<(Channel<Value>, Value)>> {
         if self.closed {
             return Err(OFFLINE);
-        }
-        if head.kind == "vault" {
-            self.vault(head)?;
-            return Ok(None);
         }
         let pending = self.waiting.get_mut(&head.request).ok_or(OFFLINE)?;
         if pending.op != head.operation
@@ -286,9 +286,44 @@ impl Pipes {
         self.ready.notify_one();
     }
 
-    fn read(&self, mut stdout: impl Read, generation: &str) -> Result<()> {
+    fn vault_worker(
+        self: &Arc<Self>,
+        execute: impl Fn(Request) -> Value + Send + 'static,
+    ) -> mpsc::SyncSender<(Header, Request)> {
+        // 系统调用可能阻塞。一个有界队列串行执行，等待期间不持有管道路由锁。
+        let (tx, rx) = mpsc::sync_channel::<(Header, Request)>(64);
+        let pipes = self.clone();
+        thread::spawn(move || {
+            for (mut head, request) in rx {
+                if pipes.router.lock().unwrap().closed {
+                    break;
+                }
+                head.data = execute(request);
+                let mut router = pipes.router.lock().unwrap();
+                if router.closed {
+                    break;
+                }
+                if router.push(&head).is_err() {
+                    drop(router);
+                    pipes.close();
+                    break;
+                }
+                pipes.ready.notify_one();
+            }
+        });
+        tx
+    }
+
+    fn read(self: &Arc<Self>, mut stdout: impl Read, generation: &str) -> Result<()> {
+        let entries = Vault::sandbox();
+        let vault = self.vault_worker(move |request| entries.execute(request));
         loop {
             let (header, payload) = Header::read(&mut stdout, generation)?;
+            if header.kind == "vault" {
+                let job = self.router.lock().unwrap().vault(header)?;
+                vault.try_send(job).map_err(|_| OFFLINE)?;
+                continue;
+            }
             let request = header.request;
             let event = self.router.lock().unwrap().route(header, payload)?;
             self.ready.notify_one();

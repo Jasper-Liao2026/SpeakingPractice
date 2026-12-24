@@ -36,7 +36,7 @@ fn rejects_stale_generation_truncation_and_declared_oversize() {
 
 #[test]
 fn dropped_channel_does_not_break_other_requests() {
-    let pipes = Pipes::default();
+    let pipes = Arc::new(Pipes::default());
     let channel = Channel::new(|_| Err(tauri::Error::AssetNotFound("closed".into())));
     let (mut first, mut second) = {
         let mut router = pipes.router.lock().unwrap();
@@ -141,18 +141,56 @@ fn virtual_vault_rejects_unknown_slots_operations_and_duplicate_ids() {
         (VAULT_START, "get", "soe"),
         (VAULT_START, "configured", "invalid"),
     ] {
-        assert!(r.route(vault(seq, op, slot), vec![]).is_err());
+        assert!(r.vault(vault(seq, op, slot)).is_err());
     }
     assert!(r.control.is_empty());
-    r.route(vault(VAULT_START, "configured", "soe"), vec![])
-        .unwrap();
+    let (mut result, request) = r.vault(vault(VAULT_START, "configured", "soe")).unwrap();
+    result.data = Vault::sandbox().execute(request);
+    r.push(&result).unwrap();
     let (_, block) = r.control.pop_front().unwrap();
     let (h, _) = Header::read(&mut &block[..], "run").unwrap();
     assert_eq!(h.kind, "vault_result");
     assert_eq!(h.data, json!({"value":true}));
-    assert!(r
-        .route(vault(VAULT_START, "configured", "soe"), vec![])
-        .is_err());
+    assert!(r.vault(vault(VAULT_START, "configured", "soe")).is_err());
+}
+
+#[test]
+fn waiting_for_vault_does_not_block_command_responses() {
+    let pipes = Arc::new(Pipes::default());
+    let (started, waiting) = mpsc::channel();
+    let (release, pause) = mpsc::channel();
+    let entries = Vault::sandbox();
+    let tx = pipes.vault_worker(move |request| {
+        started.send(()).unwrap();
+        pause.recv_timeout(Duration::from_secs(3)).unwrap();
+        entries.execute(request)
+    });
+    let mut h = head(VAULT_START, "vault", 0, json!({"slot":"deepseek"}));
+    h.operation = "configured".into();
+    let job = pipes.router.lock().unwrap().vault(h).unwrap();
+    assert!(tx.send(job).is_ok());
+    waiting.recv_timeout(Duration::from_secs(3)).unwrap();
+    let mut router = pipes.router.lock().unwrap();
+    let mut answer = router.start(request("hi"), &[], None).unwrap();
+    router.control.pop_front();
+    router
+        .route(head(1, "chunk", 0, json!({})), b"null".to_vec())
+        .unwrap();
+    let terminal = head(1, "success", 1, json!({"bytes":4,"format":"json"}));
+    router.route(terminal, vec![]).unwrap();
+    assert_eq!(answer.try_recv().unwrap().unwrap(), b"null");
+    assert!(router.control.is_empty());
+    release.send(()).unwrap();
+    let (mut router, _) = pipes
+        .ready
+        .wait_timeout_while(router, Duration::from_secs(3), |router| {
+            router.control.is_empty()
+        })
+        .unwrap();
+    let (_, bytes) = router.control.pop_front().unwrap();
+    let (result, _) = Header::read(&mut &bytes[..], "run").unwrap();
+    assert_eq!(result.request, VAULT_START);
+    assert_eq!(result.data, json!({"value":true}));
 }
 
 #[test]
