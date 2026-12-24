@@ -1,6 +1,9 @@
 //! T001 直接调用旧版命令。仅替换云端、凭据和模型，绝不启动正式应用。
 #[path = "../src/commands.rs"]
 mod commands;
+#[cfg(feature = "python-sandbox")]
+#[path = "baseline/session.rs"]
+mod session;
 #[path = "../src/store.rs"]
 mod store;
 
@@ -32,25 +35,40 @@ mod cloud {
     pub fn clear(_: &str) -> Outcome<()> {
         unreachable!()
     }
-    pub async fn soe(_: &[u8], check: impl Fn() -> Outcome<()>) -> Outcome<Value> {
+    pub async fn soe(_wav: &[u8], check: impl Fn() -> Outcome<()>) -> Outcome<Value> {
         check()?;
+        #[cfg(feature = "python-sandbox")]
+        session::record(json!(["soe", _wav.len() - 44]));
         Ok(json!({"accuracy":0,"fluency":null}))
     }
     pub async fn chat(
-        _: &str,
-        _: &[(String, String)],
-        _: &str,
+        _level: &str,
+        _history: &[(String, String)],
+        _text: &str,
         mut emit: impl FnMut(ChatEvent),
     ) -> Outcome<String> {
         emit(ChatEvent::Delta("Pretty ".into()));
+        #[cfg(feature = "python-sandbox")]
+        if session::record(json!(["chat", _level, _history, _text])) == Some(2) {
+            return Err("Mia 的回复中断，内容未完成。请重试回复。".into());
+        }
         emit(ChatEvent::Delta("good!".into()));
         emit(ChatEvent::Sentence("Pretty good!".into()));
         Ok("Pretty good!".into())
     }
-    pub async fn translate(_: &str) -> Outcome<String> {
+    pub async fn translate(_text: &str) -> Outcome<String> {
+        #[cfg(feature = "python-sandbox")]
+        session::record(json!(["translate", _text]));
         Ok("很好！".into())
     }
-    pub async fn analyze(_: &[(String, String)], _: &str) -> Outcome<Value> {
+    pub async fn analyze(_history: &[(String, String)], _text: &str) -> Outcome<Value> {
+        #[cfg(feature = "python-sandbox")]
+        if session::record(json!(["analyze", _history, _text])).is_some() {
+            // T015 使用旧版解析缺项时的结果，T001 保持原先直接返回的报告。
+            return Ok(json!({"grammar":{"score":0,"reason":"示例"},
+                "structure":{"score":null,"reason":"评测失败，请重试","invalid":true},
+                "partial":true,"issues":[],"rewrite":"I went shopping."}));
+        }
         Ok(
             json!({"grammar":{"score":0,"reason":"示例"},"structure":{"score":null,"reason":"示例","invalid":true},
             "partial":true,"badIssues":false,"issues":[],"rewrite":"I went shopping."}),
