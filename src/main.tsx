@@ -131,6 +131,7 @@ function App() {
     };
   }, [recorder, settings, menu, data.deepseek]);
   function submit() {
+    if (session.recovery) return;
     if (!data.deepseek) return setup();
     if (text.trim()) {
       if (new TextEncoder().encode(text.trim()).length > 14000) {
@@ -269,6 +270,11 @@ function App() {
             部分音频仍被占用，请关闭占用程序后点击重试清理
           </button>
         )}
+        {session.recovery === "failed" && (
+          <button onClick={() => void session.refresh()}>
+            历史记录未能更新，点击重新核对
+          </button>
+        )}
         {session.error && (
           <div role="alert">
             {session.error}
@@ -315,7 +321,10 @@ function App() {
                   丢弃
                 </button>
                 {preview.status === "error" && (
-                  <button onClick={() => session.retryPreview()}>
+                  <button
+                    disabled={!!session.recovery}
+                    onClick={() => session.retryPreview()}
+                  >
                     重试转写
                   </button>
                 )}
@@ -324,7 +333,7 @@ function App() {
                 )}
                 <button
                   className="primary"
-                  disabled={preview.status !== "ready"}
+                  disabled={!!session.recovery || preview.status !== "ready"}
                   onClick={() => session.confirmPreview()}
                 >
                   {saving ? "保存中…" : "确认发送"}
@@ -363,6 +372,7 @@ function App() {
                 <button
                   className="primary"
                   aria-label="发送"
+                  disabled={!!session.recovery}
                   onClick={(event) => {
                     if (event.detail < 2) submit();
                   }}

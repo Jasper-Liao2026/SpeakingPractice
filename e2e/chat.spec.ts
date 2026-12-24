@@ -28,6 +28,7 @@ test.beforeEach(async ({ page }) => {
       pause: false,
       failSave: false,
       pauseSave: false,
+      holdSnapshot: false,
       flow: "",
       timing: {} as Record<string, number>,
       played: [] as number[],
@@ -177,7 +178,13 @@ test.beforeEach(async ({ page }) => {
         return null;
       }
       if (command === "audio") return audio.get(id!);
-      if (command === "snapshot") return structuredClone(data);
+      if (command === "snapshot") {
+        if (mock.holdSnapshot) {
+          await events("release-snapshot");
+          throw "读取失败";
+        }
+        return structuredClone(data);
+      }
       if (command === "configure" && action === "topic") {
         data.settings.topic++;
         return null;
@@ -396,6 +403,7 @@ declare global {
       results: (string | null)[];
       pause: boolean;
       failSave: boolean;
+      holdSnapshot: boolean;
       pauseSave: boolean;
       flow: string;
       timing: Record<string, number>;
@@ -417,6 +425,41 @@ async function stopRecording(
   await expect(page.getByText(/录音中 1 秒/)).toBeVisible();
   await page.getByText("停止", { exact: true }).click();
 }
+
+test("断线期间须等快照核对成功才可再次发送", async ({ page }) => {
+  await page.evaluate(() => {
+    window.mock.calls.length = 0;
+    window.mock.holdSnapshot = true;
+    window.mock.flow = "disconnect-add";
+  });
+  const box = page.getByRole("textbox");
+  await box.fill("Same text");
+  await box.press("Enter");
+  await expect(page.getByRole("alert")).toContainText("先核对历史记录");
+  const send = page.getByRole("button", { name: "发送", exact: true });
+  await expect(send).toBeDisabled({ timeout: 1600 });
+  await box.press("Enter");
+  await expect(box).toHaveValue("Same text");
+  expect(await page.evaluate(() => window.mock.calls)).toEqual([
+    "add",
+    "snapshot",
+  ]);
+  await page.evaluate(() => {
+    window.mock.holdSnapshot = false;
+    window.dispatchEvent(new Event("release-snapshot"));
+  });
+  const retry = page.getByRole("button", { name: /点击重新核对/ });
+  await expect(retry).toBeVisible();
+  await expect(send).toBeDisabled();
+  await retry.click();
+  await expect(send).toBeEnabled();
+  await expect(page.getByRole("alert")).toContainText("先核对历史记录");
+  expect(await page.evaluate(() => window.mock.calls)).toEqual([
+    "add",
+    "snapshot",
+    "snapshot",
+  ]);
+});
 
 test("断线后只刷新快照，保留文字和原音，失效的确认不能自动重发", async ({
   page,

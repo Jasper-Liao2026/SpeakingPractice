@@ -81,6 +81,7 @@ export class Session {
     pendingCleanup: false,
   };
   ready = false;
+  recovery: "checking" | "failed" | null = null;
   error = "";
   active: string | null = null;
   recording: RecordState = { mode: "idle", seconds: 0 };
@@ -160,7 +161,7 @@ export class Session {
 
   confirmPreview() {
     const attempt = this.preview;
-    if (attempt?.status !== "ready" || !attempt.id) return;
+    if (this.recovery || attempt?.status !== "ready" || !attempt.id) return;
     attempt.status = "saving";
     this.player.remove("draft");
     this.change();
@@ -213,13 +214,21 @@ export class Session {
     if (error === "任务已取消") return;
     if (error === disconnected) {
       this.invalidatePreview();
-      void this.refresh();
+      if (!this.recovery) {
+        this.recovery = "checking";
+        void this.refresh();
+      }
     }
     this.error = String(error);
     this.change();
   };
   async refresh() {
     const rev = ++this.revision;
+    if (this.recovery === "failed") {
+      this.recovery = "checking";
+      this.error = disconnected;
+      this.change();
+    }
     try {
       const data = await invoke<Data>("snapshot");
       if (rev !== this.revision) return;
@@ -231,8 +240,11 @@ export class Session {
       }
       this.data = data;
       this.ready = true;
+      this.recovery = null;
       this.change();
     } catch (error) {
+      if (rev !== this.revision) return;
+      if (this.recovery) this.recovery = "failed";
       this.warn(error);
     }
   }
@@ -444,6 +456,10 @@ export class Session {
     void this.writes
       .run(async () => {
         if (generation !== this.generation) return;
+        if (this.recovery) {
+          restore?.();
+          return;
+        }
         const m = await invoke<Message>("add", { text });
         if (generation === this.generation) this.submit(m);
         await this.refresh();
