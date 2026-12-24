@@ -12,7 +12,9 @@ export default defineConfig({
     },
   },
   webServer: {
-    command: "npm run dev -- --host 127.0.0.1",
+    // 从构建产物加载录音工作线程，避免首个录音用例等待开发服务器编译。
+    command:
+      "npm run build && npm exec -- vite preview --host 127.0.0.1 --port 1420 --strictPort",
     url: "http://127.0.0.1:1420",
     reuseExistingServer: false,
   },
