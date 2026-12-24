@@ -113,15 +113,17 @@ async function until(fn, ms = 15000) {
     const list = children(first.pid);
     return list.length === 1 && list[0] !== python[0] && list;
   });
-  assert.equal((await snapshot()).messages.length, 0);
+  assert.deepEqual((await snapshot()).messages, data.messages);
   console.log("recovered", after, await page.getByRole("alert").innerText());
   await page.getByLabel("关闭提示").click();
   await box.press("Enter");
   await until(async () => {
     const s = await snapshot();
-    return s.messages[1]?.audio;
+    return s.messages[3]?.audio;
   });
-  assert.equal((await snapshot()).messages.length, 2);
+  const restored = (await snapshot()).messages;
+  assert.equal(restored.length, 4);
+  assert.equal(restored[2].text, "retry exactly once");
   console.log("resend by user only");
   await page
     .getByRole("button", { name: "关闭窗口" })

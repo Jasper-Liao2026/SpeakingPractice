@@ -12,10 +12,16 @@ fn missing_runtime_and_failed_handshake_never_open_storage() {
         let dir = tempfile::tempdir().unwrap();
         let mut missing = Launch::development().unwrap();
         missing.executable = dir.path().join("missing.exe");
-        assert!(matches!(Session::start(missing).await, Err(START)));
+        assert!(matches!(
+            Session::start(missing, dir.path()).await,
+            Err(START)
+        ));
         let mut wrong = Launch::development().unwrap();
         wrong.models = dir.path().join("missing-speech");
-        assert!(matches!(Session::start(wrong).await, Err(HANDSHAKE)));
+        assert!(matches!(
+            Session::start(wrong, dir.path()).await,
+            Err(HANDSHAKE)
+        ));
         assert_eq!(dir.path().read_dir().unwrap().count(), 0);
     });
 }
@@ -24,10 +30,11 @@ fn missing_runtime_and_failed_handshake_never_open_storage() {
 fn restart_only_on_snapshot_and_never_replay_writes() {
     block_on(async {
         let host = Host::default();
+        let mut saved = Vec::new();
         for attempt in 1..=2 {
             let snapshot = host.json("snapshot", json!({})).await.unwrap();
-            assert_eq!(snapshot["messages"], json!([]));
-            host.json("add", json!({"text":"temporary"})).await.unwrap();
+            assert_eq!(snapshot["messages"], json!(saved));
+            saved.push(host.json("add", json!({"text":"temporary"})).await.unwrap());
             {
                 let mut state = host.0.lock().await;
                 assert_eq!(state.attempts, attempt);

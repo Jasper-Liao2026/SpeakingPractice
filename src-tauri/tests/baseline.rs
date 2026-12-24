@@ -310,15 +310,38 @@ fn old_commands_and_upgrade_fixture() -> Outcome<()> {
     #[cfg(feature = "python-sandbox")]
     {
         let backend = Path::new(env!("CARGO_MANIFEST_DIR")).join("../backend");
-        let run = std::process::Command::new(backend.join(".venv/Scripts/python.exe"))
-            .args(["-I", "-B"])
-            .arg(backend.join("tests/upgrade.py"))
-            .arg(root.path())
-            .status()
-            .unwrap();
-        assert!(run.success());
+        let run = |mode: &str| {
+            let status = std::process::Command::new(backend.join(".venv/Scripts/python.exe"))
+                .args(["-I", "-B"])
+                .arg(backend.join("tests/upgrade.py"))
+                .arg(root.path())
+                .arg(mode)
+                .status()
+                .unwrap();
+            assert!(status.success());
+        };
+        run("inspect");
         let mut older = Store::open(root.path().to_owned())?;
         assert_eq!(older.snapshot()?, actual);
+        drop(older);
+        if std::env::var("SP_KEEP_FIXTURE").as_deref() != Ok("1") {
+            run("write");
+            let mut older = Store::open(root.path().to_owned())?;
+            let snapshot = older.snapshot()?;
+            let items = snapshot["messages"].as_array().unwrap();
+            assert_eq!(items.len(), 5);
+            assert_eq!(items[4]["text"], "From Python");
+            let added = older.require(items[4]["id"].as_str().unwrap())?;
+            assert_eq!(older.audio(&added)?, wav(16000));
+            assert_eq!(snapshot["settings"]["consent"], Value::Null);
+            assert_eq!(snapshot["settings"]["level"], "C1");
+            assert!(!items
+                .iter()
+                .any(|m| m["voice"] == true && m["detected"] == false));
+            older.add("From Rust".to_owned(), None, None)?;
+            drop(older);
+            run("reopen");
+        }
     }
     if std::env::var("SP_KEEP_FIXTURE").as_deref() == Ok("1") {
         println!("隔离样本 {}", root.keep().display());

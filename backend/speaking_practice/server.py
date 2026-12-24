@@ -9,14 +9,15 @@ from pathlib import Path
 from typing import BinaryIO
 from uuid import UUID
 
-from .commands import Rejected, Sandbox
+from .commands import Sandbox
+from .errors import Rejected
 from .protocol import MAX_BLOCK, Frame, encode, read_frame
+from .providers.vault import VAULT_START, Vault, VaultError
 
 HELLO = {
     "build": "sandbox-1",
     "capabilities": ["binary", "cancel", "progress", "vault"],
 }
-VAULT_START = 1 << 31
 MAX_REQUESTS = 64
 MAX_INPUT = 1_920_044
 MAX_OUTPUT = 128 << 20
@@ -113,6 +114,8 @@ class Call:
             self.interruptible = False
             self.body.clear()
             await self.finish(result)
+        except VaultError:
+            await self.send("error", {"code": "vault"})
         except Rejected as error:
             await self.send("error", {"code": error.code})
         except asyncio.CancelledError:
@@ -142,20 +145,12 @@ class Server:
         self.writer = Writer()
         self.generation = hello.generation
         self.latest = hello.request
-        self.next_vault = count(VAULT_START)
-        self.vault: dict[int, asyncio.Future[bool]] = {}
+        self.vault = Vault(self.generation, self.writer.send)
         self.pending: dict[int, Call] = {}
         self.discarded: deque[tuple[int, str]] = deque(maxlen=MAX_REQUESTS)
-        self.commands = Sandbox(self.configured)
-
-    async def configured(self, slot: str) -> bool:
-        _check(slot in ("deepseek", "soe") and len(self.vault) < MAX_REQUESTS)
-        key = next(self.next_vault)
-        future = self.vault[key] = asyncio.get_running_loop().create_future()
-        await self.writer.send(
-            Frame(self.generation, key, "configured", "vault", 0, {"slot": slot})
-        )
-        return await future
+        args = hello.data["args"]
+        assert isinstance(args, dict)
+        self.commands = Sandbox(self.vault.configured, Path(args["root"]))
 
     def accept(self, frame: Frame, group: asyncio.TaskGroup) -> None:
         _check(frame.generation == self.generation)
@@ -163,13 +158,7 @@ class Server:
         if frame.kind != "chunk":
             _check(not frame.seq and not frame.payload)
         if frame.kind == "vault_result":
-            _check(key in self.vault and op == "configured")
-            value = frame.data.get("value")
-            if not isinstance(value, bool) or len(frame.data) != 1:
-                raise ValueError("凭据状态异常")
-            waiter = self.vault.pop(key)
-            if not waiter.done():
-                waiter.set_result(value)
+            self.vault.accept(frame)
             return
         if frame.kind == "request":
             _check(self.latest < key < VAULT_START and op != "hello")
@@ -215,6 +204,12 @@ class Server:
             self.pending.pop(call.first.request)
 
     async def serve(self, hello: Frame, source: BinaryIO, sink: BinaryIO) -> None:
+        try:
+            await self._serve(hello, source, sink)
+        finally:
+            await self.commands.storage.close()
+
+    async def _serve(self, hello: Frame, source: BinaryIO, sink: BinaryIO) -> None:
         async with asyncio.TaskGroup() as group:
             writer = group.create_task(self.writer.run(sink))
             await Call(hello, self.writer, 0).finish(HELLO)
@@ -259,4 +254,8 @@ def run(source: BinaryIO, sink: BinaryIO) -> None:
     if hello is None:
         raise EOFError
     handshake(hello)
+    args = hello.data["args"]
+    assert isinstance(args, dict)
+    root = Path(args["root"])
+    _check(root == Path.cwd() and root.name.startswith("SpeakingPractice-test-"))
     asyncio.run(Server(hello).serve(hello, source, sink))

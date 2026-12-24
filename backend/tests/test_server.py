@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 from dataclasses import replace
 from pathlib import Path
 from types import TracebackType
@@ -41,7 +42,10 @@ class Client:
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
-        await self.group.__aexit__(tp, exc, tb)
+        try:
+            await self.group.__aexit__(tp, exc, tb)
+        finally:
+            await self.server.commands.storage.close()
 
     def input(self, frame: Frame) -> None:
         self.server.accept(frame, self.group)
@@ -169,6 +173,43 @@ def test_cancel_during_upload_and_stream(tmp_path: Path) -> None:
             state = (await client.send("snapshot", {}))["result"]
             assert state["messages"] == [msg]
             assert not client.server.commands.sentences
+
+    asyncio.run(exercise())
+
+
+def test_confirm_failure_retry_and_lost_reply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(_fd: int) -> None:
+        raise OSError
+
+    async def exercise() -> None:
+        wav = (BASE / "16000.wav").read_bytes()
+        async with Client(tmp_path) as client:
+            key = (await client.send("begin_preview", {}))["result"]
+            await client.send("preview", {"id": key}, wav)
+            with monkeypatch.context() as patch:
+                patch.setattr(os, "fsync", fail)
+                failed = await client.send("confirm_preview", {"id": key})
+            assert failed == {"error": "storage"}
+            assert not (await client.send("snapshot", {}))["result"]["messages"]
+            assert not list((tmp_path / "audio").iterdir())
+            # 存储已提交，宿主未收到任何有效结果就丢失连接。
+            request = client.request("confirm_preview", {"id": key})
+            async with asyncio.timeout(3):
+                _, _, frame, _ = await client.server.writer.queue.get()
+            assert frame.request == request.request and frame.kind == "chunk"
+            task = client.server.pending[request.request].task
+            assert task
+            task.cancel()
+        async with Client(tmp_path) as recovered:
+            (saved,) = (await recovered.send("snapshot", {}))["result"]["messages"]
+            assert (await recovered.send("audio", {"id": saved["id"]}))["result"] == wav
+            retry = await recovered.send("confirm_preview", {"id": key})
+            assert retry == {"error": "cancelled"}
+            assert (await recovered.send("snapshot", {}))["result"]["messages"] == [
+                saved
+            ]
 
     asyncio.run(exercise())
 

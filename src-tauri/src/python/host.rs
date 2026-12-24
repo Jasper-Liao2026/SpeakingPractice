@@ -87,19 +87,14 @@ struct Session {
     pipe: Arc<Transport>,
     child: Child,
     _job: OwnedHandle,
-    _root: TempDir,
 }
 
 impl Session {
-    async fn start(launch: Launch) -> Result<Self> {
-        let root = tempfile::Builder::new()
-            .prefix("SpeakingPractice-test-")
-            .tempdir()
-            .map_err(|_| START)?;
+    async fn start(launch: Launch, root: &Path) -> Result<Self> {
         let mut cmd = Command::new(&launch.executable);
         cmd.args(["-I", "-B", "-S"])
             .arg(&launch.entry)
-            .current_dir(root.path())
+            .current_dir(root)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -126,9 +121,9 @@ impl Session {
             pipe: Arc::new(pipe),
             child,
             _job: job,
-            _root: root,
         };
-        let hello = json!({"build":BUILD,"capabilities":CAPABILITIES,"root":session._root.path(),"models":launch.models});
+        let hello =
+            json!({"build":BUILD,"capabilities":CAPABILITIES,"root":root,"models":launch.models});
         let (reply, bytes) = session
             .pipe
             .call("hello", hello, vec![], None, Duration::from_secs(5))
@@ -159,6 +154,7 @@ impl Drop for Session {
 #[derive(Default)]
 struct State {
     session: Option<Session>,
+    root: Option<TempDir>,
     attempts: u8,
     stopped: bool,
 }
@@ -186,7 +182,16 @@ impl Host {
             return Err(RESTART);
         }
         state.attempts += 1;
-        let session = Session::start(Launch::development()?).await?;
+        if state.root.is_none() {
+            state.root = Some(
+                tempfile::Builder::new()
+                    .prefix("SpeakingPractice-test-")
+                    .tempdir()
+                    .map_err(|_| START)?,
+            );
+        }
+        let root = state.root.as_ref().ok_or(START)?;
+        let session = Session::start(Launch::development()?, root.path()).await?;
         let pipe = session.pipe.clone();
         state.session = Some(session);
         Ok(pipe)
@@ -235,6 +240,7 @@ impl Host {
         let mut state = self.0.lock().await;
         state.stopped = true;
         state.session.take();
+        state.root.take();
     }
 }
 
