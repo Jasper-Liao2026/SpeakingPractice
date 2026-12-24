@@ -2,6 +2,7 @@
 
 import json
 import math
+import os
 import re
 import shutil
 import sqlite3
@@ -208,21 +209,35 @@ def inspect(root: Path, *, sandbox: bool = False) -> Inspection:
         raise Incompatible from exc
 
 
+def _initialize(root: Path) -> None:
+    # 仅在建表、初值、预检、关闭全部成功后公布新库。启动中断也不会
+    # 把空文件误认为不可识别的旧库。目标若已被创建则禁止覆盖。
+    with TemporaryDirectory(dir=root) as temp:
+        candidate = Path(temp) / DATABASE
+        with closing(_connect(candidate, "rwc")) as db, db:
+            db.execute("BEGIN EXCLUSIVE")
+            for sql in SCHEMA:
+                db.execute(sql)
+            db.execute("INSERT INTO settings VALUES(1,?)", (encode(DEFAULTS),))
+            _verify(db, root / "audio")
+        target = root / DATABASE
+        if os.name == "nt":
+            candidate.rename(target)
+        else:
+            os.link(candidate, target)
+
+
 def open_database(root: Path, *, sandbox: bool = False) -> sqlite3.Connection:
     """调用方已取得宿主单实例资格。持有 SQLite 独占锁直到连接关闭。"""
     result = inspect(root, sandbox=sandbox)
     path = root / DATABASE
     if result.fresh:
-        path.touch(exist_ok=False)
+        _initialize(root)
     db = _connect(path, "rw")
     try:
         db.execute("PRAGMA locking_mode=EXCLUSIVE")
         with db:
             db.execute("BEGIN EXCLUSIVE")
-            if result.fresh:
-                for sql in SCHEMA:
-                    db.execute(sql)
-                db.execute("INSERT INTO settings VALUES(1,?)", (encode(DEFAULTS),))
             _verify(db, root / "audio")
         (root / "audio").mkdir(exist_ok=True)
         return db

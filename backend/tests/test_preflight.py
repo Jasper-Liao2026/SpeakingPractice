@@ -10,6 +10,7 @@ from uuid import uuid4
 
 import pytest
 
+from speaking_practice.storage import preflight
 from speaking_practice.storage.preflight import (
     DATABASE,
     DEFAULTS,
@@ -37,6 +38,29 @@ def test_new_install_and_sole_writer(tmp_path: Path) -> None:
         with pytest.raises((sqlite3.DatabaseError, Incompatible)):
             open_database(root)
     assert not inspect(root).fresh
+
+
+def test_failed_first_install_can_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def failed(*_args: object) -> None:
+        raise sqlite3.OperationalError("disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(preflight, "_connect", failed)
+        with pytest.raises(sqlite3.OperationalError):
+            open_database(tmp_path)
+    assert not list(tmp_path.iterdir())
+    open_database(tmp_path).close()
+    assert not inspect(tmp_path).fresh
+
+
+def test_preexisting_empty_database_is_protected(tmp_path: Path) -> None:
+    path = tmp_path / DATABASE
+    path.touch()
+    with pytest.raises(Incompatible):
+        open_database(tmp_path)
+    assert inventory(tmp_path) == {DATABASE: b""}
 
 
 def test_type_name_is_not_a_unique_constraint(tmp_path: Path) -> None:
