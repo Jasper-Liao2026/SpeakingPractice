@@ -1,8 +1,8 @@
 # 002 · Python 后端迁移更新计划
 
-**第三阶段 · 开发任务 13 / 18**　[迁移规格](spec.md) · [技术方案与接口清单](plan.md) · [001 更新进度](../001-voice-chat/update-voice-preview.md) · [原版验收记录](../001-voice-chat/tasks.md#验收记录)
+**第四阶段 · 开发任务 14 / 18**　[迁移规格](spec.md) · [技术方案与接口清单](plan.md) · [001 更新进度](../001-voice-chat/update-voice-preview.md) · [原版验收记录](../001-voice-chat/tasks.md#验收记录)
 
-目标是让维护者能用 Python 直接修改全部后端业务。现有 Windows 客户端、聊天体验和数据格式保持兼容。发布时 Python 负责业务和本地推理，Tauri 只保留桌面和系统能力。用户不需要安装 Python。**隔离窗口的 14 个命令已接入 Python。使用临时 SQLite 和 WAV，本机完成人声检测、转写与合成。对话、评分和翻译使用模拟云端响应。现有桌面程序继续使用旧后端，测试未打开实际聊天库或使用个人密钥。**
+目标是让维护者能用 Python 直接修改全部后端业务。现有 Windows 客户端、聊天体验和数据格式保持兼容。发布时 Python 负责业务和本地推理，Tauri 只保留桌面和系统能力。用户不需要安装 Python。**隔离窗口的 14 个命令已接入 Python，已完成源码级会话对照和原生窗口验证。使用临时 SQLite 和 WAV，本机完成人声检测、转写与合成。对话、评分和翻译使用模拟云端响应。现有桌面程序继续使用旧后端，测试未打开实际聊天库或使用个人密钥。**
 
 ## 如何使用
 
@@ -42,7 +42,7 @@
 
 ## 第四阶段　验证、切换与回退
 
-- [ ] **T015 全链路集成与独立审查。** 以独立目录启动候选程序。对原版和候选版输入同一组样本，比较快照、错误、事件先后、网络计数和音频。执行下方已有的前端、Rust 和 Python 源码级检查。正式安装包与性能对照留到后续步骤。浏览器验证交互，真实 Tauri 通道验证二进制、并发与进程恢复。修复后复审复测。（依赖 T010、T012、T013、T014 · AC-001 至 AC-012）
+- [x] **T015 全链路集成与独立审查。** 以独立目录启动候选程序。对原版和候选版输入同一组样本，比较快照、错误、事件先后、网络计数和音频。执行下方已有的前端、Rust 和 Python 源码级检查。正式安装包与性能对照留到后续步骤。浏览器验证交互，真实 Tauri 通道验证二进制、并发与进程恢复。修复后复审复测。（依赖 T010、T012、T013、T014 · AC-001 至 AC-012）
 - [ ] **T016 制作单后端候选安装包。** 从候选版运行路径去掉旧 Rust 业务和 Node 推理资源，保留可重建的旧版基线。同步构建、资源脚本、许可、基准工具和开发说明。在干净 Windows 11 验证离线安装、升级、修复、重装、中文用户名、无控制台和无残留进程。（依赖 T015 · AC-001、AC-002、AC-013）
 - [ ] **T017 实机体验、性能与真实服务验收。** 实体麦克风和扬声器走查完整会话。先仅启用 DeepSeek，再在用户授权和知晓费用下独立验证 SOE。完成基线对照和退化归因。记录账号条件与服务类型，不记录密钥或可识别的个人录音。（依赖 T016 · AC-005 至 AC-011、AC-013、AC-014）
 - [ ] **T018 回退演练与交付核查。** 用隔离数据执行原版→候选版→原版→候选版，核对新增、删除、清空、撤权、问候和音频。检查正式运行路径无第二写入者，核对独立复审结果、剩余问题、恢复入口、开发与构建说明。所有范围内验收通过才标记已验收。（依赖 T016、T017 · AC-001 至 AC-015）
@@ -125,8 +125,13 @@ Python 环境按 [开发说明](../../backend/README.md) 准备。当前冻结�
 | T014 · AC-004、010、011、012 | 独立核对固定时间及虚拟凭据的旧版请求、四片上传、状态和舍入。排队、首片后、末片返回前分别关闭、换钥、清钥、删除或清空，15 组分别停在 0、1、2 片，重新授权不补发。审查发现存储已提交但宿主取消等待时排队录音仍可发出。改为先取消再写库。单线程网络池和内存套接字复测 10 组均发出 0 字节，无迟到写回。独立运行 `python -m pytest -q tests/test_scoring.py tests/test_tencent.py tests/test_http.py tests/test_deepseek.py tests/test_jobs.py tests/test_server.py tests/test_settings.py tests/test_storage.py tests/test_pipeline.py` 共 163/163。 | 通过 |
 | T011–T014 · 宿主与窗口 | 独立执行 `cargo test --locked --offline --features python-sandbox --bin speaking-practice` 20/20，含 27 条旧命令样例。Rust 格式、隔离 Clippy、`npm run build`、隔离 custom-protocol 构建通过。修复后再跑 `node scripts/check-python-host.cjs`，WebView2 读回 Kokoro 合成的 40,524 字节 24 kHz WAV，静音检测、撤权、进程重建、手动重发和退出回收通过。保留 MinGW 多清单及旧依赖未用警告。 | 通过 |
 | T011–T014 · 前端与集中检查 | 独立执行 `npm test` 22/22、`npm run lint`、`npm run e2e -- --reporter=line` Edge 18/18，42 秒无重试，覆盖逐字符、打断、暂停、慢放、回听及评分晚到。另用 Playwright 模拟翻译超时，取消不发请求，确认后仅重试翻译。主代理执行 `python -m pytest -q --tb=short` 266/266、Ruff 检查及格式、mypy 36 个源码及测试文件、`python -m pip check`、`python -m build --no-isolation` 通过，复核 wheel 含错误表和新模块。 | 通过 |
+| T015 · AC-001 至 012 源码对照 | 独立评估后保留 T001 固定契约，并增加[旧版操作记录](../../src-tauri/tests/baseline/session.rs)与[Python 会话重放](../../backend/tests/compare_session.py)。独立执行 `cargo test --locked --offline --features python-sandbox --test baseline -- --nocapture` 11/11。两个临时库的 33 步、7 个 UUID、快照、错误、事件、固定 WAV 一致。逐步核对共 6 次模拟调用，语言评分、SOE、首次对话、翻译各一次，下一条对话中断和手动重试各一次。重复确认、文字评分、单独重试合成、撤权后的 SOE 和重启均无额外请求。复审发现仅按返回值类型识别音频会误收同形 JSON，改按命令强制校验二进制和样本名。复测原音、分句和示范接口，分别传同形 JSON 或错误 WAV，6 项反例全部拒绝。 | 通过 |
+| T015 · 前端 | 独立使用 Node 24.15.0、npm 11.12.1 执行 `npm ci`、`npm test` 22/22、`npm run lint`、`npm run build` 及 `npm run e2e -- --reporter=line` Edge 18/18，无重试。另用 Playwright 模拟首次拒绝后打字、重新授权、假麦克风停止、音轨释放和丢弃，输入草稿恢复，未提交或评分。浏览器使用模拟 IPC。 | 通过 |
+| T015 · Rust | 采用本机 rsproxy 离线缓存。独立执行 `cargo fmt -- --check`、`cargo test --locked --offline` 默认 35/35。核对清单后 `cargo test --locked --offline -- --ignored` 另过原版模型 1 项和双工 3 项。隔离版 `cargo test --locked --offline --features python-sandbox --bin speaking-practice` 20/20，含 27 条旧命令样例。`cargo clippy --locked --offline --all-targets -- -D warnings` 及增加 `--features python-sandbox` 的隔离检查均通过。默认 `cargo build --release --locked --offline --target-dir target/t015-release` 使用独立目录，未覆盖原版程序。仍有 MinGW 多清单及隔离构建 5 个旧依赖未用提示。 | 通过 |
+| T015 · Python 与本地模型 | CPython 3.12.16、sherpa-onnx 1.12.36。独立执行 `python -m pytest -q` 266/266、`ruff check .`、`ruff format --check .`、`mypy speaking_practice tests/compare_session.py`、`pip check`、`python -m build --no-isolation` 通过。另跑 `python -u tests/compare_speech.py`，静音、10 秒、停顿、60 秒和回读合成样本的检测、累计进度与终值一致。两条合成均 24 kHz，旧版与 Python 帧数分别 37,604/37,604、20,241/20,247，波形有差异。单次 10 秒检测加转写 834/1,127 ms，60 秒 788/824 ms，性能结论留待 T017。 | 通过 |
+| T015 · 原生通道与恢复 | 独立构建 `cargo build --locked --offline --features python-sandbox,tauri/custom-protocol`，根目录执行 `node scripts/check-python-host.cjs`。真实 WebView2 将隔离回复转为 10 秒样本，预览一次累计转写，两次确认仅一次成功。并发聊天、两项评分、分句和后续翻译均成功。换钥撤权、清钥后终止 Python，恢复四条消息，320,044 字节原音与 40,276 字节回复逐字节一致，手动再发才增至六条。关闭退出码 0，无遗留进程。审查后补充重复和越界帧检查，另用内存注入 4 组乱序与 12 组非法帧，复测通过。未使用个人记录、实体麦克风或真实云服务。 | 通过 |
 | AC-001 至 AC-015 · 产品验收 | 隔离宿主使用临时数据、模拟服务和测试音频。正式业务、实体设备、安装升级、真实服务、性能对照和回退仍待执行。 | 未验证 |
 
 ## 接续工作
 
-T002 待在无开发工具的 Windows 11 x64 上断网复测整个冻结目录。下一步 T015，在独立目录用同一组输入比较原版和候选版的完整流程、事件、请求计数及音频，复核断线恢复。正式有日志的数据库需要无额外用户副本的恢复方案，切换前单独复核。不要在正式聊天目录试跑候选程序。
+T002 待在无开发工具的 Windows 11 x64 上断网复测整个冻结目录。下一步 T016，冻结完整 Python 入口和模型进程，建立只含一个业务后端的候选安装目录，核对资源、许可及旧版重建步骤。正式有日志的数据库需要无额外用户副本的恢复方案，切换前单独复核。不要在正式聊天目录试跑候选程序。

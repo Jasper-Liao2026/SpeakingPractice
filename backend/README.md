@@ -15,7 +15,7 @@ $python = ".\.venv\Scripts\python.exe"
 & $python -m build --no-isolation
 ```
 
-## T004–T014 隔离宿主与模块验证
+## T004–T015 隔离宿主与模块验证
 
 在项目根目录准备好前端和上面的 Python 环境后运行以下命令。使用 Windows 11 x64、Rust、Node 和 WebView2。隔离测试直接从 `.venv/pyvenv.cfg` 解析基础解释器，使用标准库和源码入口。请先关闭其他隔离窗口。
 
@@ -23,13 +23,15 @@ $python = ".\.venv\Scripts\python.exe"
 npm run build
 Set-Location src-tauri
 cargo test --locked --features python-sandbox --bin speaking-practice
-cargo test --locked --features python-sandbox --test baseline old_commands_and_upgrade_fixture
+cargo test --locked --features python-sandbox --test baseline -- --nocapture
 cargo build --locked --features python-sandbox,tauri/custom-protocol
 Set-Location ..
 node scripts/check-python-host.cjs
 ```
 
-最后一条命令通过 Playwright 操作刚构建的 WebView2 程序。脚本使用临时浏览器目录、静音播放和回环调试端口，重复启动后检查只有一个 Python 进程，检查本机 Kokoro 合成的回复及 24 kHz WAV 长度，用静音样本启动本地人声检测并验证换钥撤权，再终止这次测试启动的 Python 主进程，核对已保存的消息、设置、凭据状态和模型进程回收。若刚执行过默认构建，先重新运行上面的隔离构建命令。脚本会拒绝启动带有旧库路径标识的程序。
+隔离版 `baseline` 包含旧库往返及 T015 的双目录会话对照。只跑会话对照时，在 `src-tauri/` 运行 `cargo test --locked --features python-sandbox --test baseline compare_isolated_sessions -- --nocapture`。Rust 在临时库执行旧版命令，通过标准输入把操作、结果和模拟服务调用交给 `backend/tests/compare_session.py`。Python 在另一个临时库重放，使用固定语音和正常报告解析，逐步比较请求次数、参数、快照、错误、事件和音频。两端都不访问云端。
+
+最后一条命令通过 Playwright 操作刚构建的 WebView2 程序。脚本使用临时浏览器目录、静音播放和回环调试端口。它检查单实例和静音检测，再把本机 Kokoro 回复转换成 10 秒测试录音，在内存中走预览、重复确认、并发对话与评分、翻译和分句回听。换钥撤权后，脚本终止测试启动的 Python 进程，检查模型回收、重启前后音频逐字节一致和仅手动重发。无需麦克风。若刚执行过其他 Rust 构建或测试，先重新运行上面的隔离构建命令。脚本会拒绝启动带有旧库路径标识的程序。
 
 手动试用时，从仓库根目录运行 `npm run tauri -- dev --features python-sandbox`。带有「Python 隔离测试」标题的窗口使用宿主创建的临时 SQLite 和 WAV 目录。后端断开重建时复用历史，未确认的预览只保留在内存。窗口正常退出后宿主清理临时目录。窗口使用本机 Silero、Whisper 和 Kokoro 完成人声检测、转写和合成。DeepSeek 与腾讯云 SOE 使用内存传输，运行实际请求组装和响应解析，不联网。模拟回复为 `Pretty good!`，语言评分与发音评测各保留一项零分，便于验证部分结果。请只使用测试内容，勿输入个人密钥。默认构建和桌面快捷方式仍走原有后端。
 
