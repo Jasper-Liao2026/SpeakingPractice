@@ -1,6 +1,6 @@
 # 002 · Python 后端迁移更新计划
 
-**第四阶段 · 开发任务 14 / 18 · T016 已生成候选 MSI，待干净机验证**　[迁移规格](spec.md) · [技术方案与接口清单](plan.md) · [001 更新进度](../001-voice-chat/update-voice-preview.md) · [原版验收记录](../001-voice-chat/tasks.md#验收记录)
+**第四阶段 · 开发任务 14 / 18 · T017 识别对照与 T018 临时库回退已完成，待实机验收**　[迁移规格](spec.md) · [技术方案与接口清单](plan.md) · [001 更新进度](../001-voice-chat/update-voice-preview.md) · [原版验收记录](../001-voice-chat/tasks.md#验收记录)
 
 目标是让维护者能用 Python 直接修改全部后端业务。现有 Windows 客户端、聊天体验和数据格式保持兼容。发布时 Python 负责业务和本地推理，Tauri 只保留桌面和系统能力。用户不需要安装 Python。**0.2.0 候选包只含 Python 业务后端，14 个命令已接入。已完成源码级会话对照和解包后的原生窗口验证。测试使用临时 SQLite 和 WAV、本地语音模型、模拟云端响应。现有桌面程序继续使用旧后端，未打开实际聊天库或使用个人密钥。**
 
@@ -137,8 +137,14 @@ Python 环境按 [开发说明](../../backend/README.md) 准备。当前冻结�
 | T016 · 工具与基准 | 两个 CJS 脚本通过 `node --check`、Prettier 与 9 组错误输入检查。按[候选安装包说明](../../backend/README.md#t016-候选安装包)分别用 Node 24.15.0 和冻结 Python 跑 `--smoke`，各完成一轮分句静音播放。仅核对基准工具，未判定性能。 | 开发机通过 |
 | T016 · 离线核对脚本 | 独立用 WiX 在临时中文目录重建 MSI 文件树，按[干净机离线走查](../../backend/README.md#干净机离线走查)的命令运行 `verify-candidate-files.ps1`。修复目录末尾有反斜杠时首字符丢失的误报。Windows PowerShell 5.1 复测两种路径均通过，127 个文件共 410,209,670 字节。篡改清单一个字节、额外增加文件均被拒绝。正常检查前后内容与时间戳未变。 | 解包副本通过 |
 | T016 · 离线安装和许可 | 未获得无开发环境的干净 Windows 11 x64 测试机，未验证断网安装、升级、修复、重装、中文用户名和无控制台。模型、CPython、NumPy、PyInstaller 许可已随包，eSpeak NG 对应源码义务及 OpenSSL、libffi、Windows 运行库等分发条件待核实。 | 未验证 |
-| AC-001 至 AC-015 · 产品验收 | 隔离宿主使用临时数据、模拟服务和测试音频。正式业务、实体设备、安装升级、真实服务、性能对照和回退仍待执行。 | 未验证 |
+| T017 · 首次预览耗时 | [原候选实测](performance/recognition-t016.json)显示 10 秒样本冷启动中位数为旧版 1,089 ms、候选 1,593 ms，高于 1,197.9 ms 上限。独立评估后移除预览时重复启动的 VAD 进程，直接复用 ASR 里的 Silero 分段，静音跳过 Whisper。旧语音按需检测和转写仍分开。 | 已修复 |
+| T017 · 冻结语音进程对照 | 按[识别对照说明](../../backend/README.md#t017-识别对照与-t018-回退演练)运行 `python -u tests/benchmark_recognition.py ../specs/002-python-backend/performance/recognition-t017.json`。每种长度同机交替、每版冷启 3 次再复用 10 次，两端每轮共用同一 WAV，文本和累计进度一致。[本轮原始记录](performance/recognition-t017.json)中 10 秒样本冷启动中位数旧版 936 ms、候选 920 ms，最慢 940、1,087 ms。复用中位数 171.5、150.5 ms。两组中位数分别满足 1,036 和 271.5 ms 上限。60 秒样本冷启动中位数 1,422、1,304 ms，复用 699.5、551 ms。两轮合成波形散列不同，按各轮内对照判断。峰值工作集按单个进程记录。 | 模型层通过 |
+| T017 · 代码与窗口 | `python -m pytest -q` 286/286、`ruff check .`、`ruff format --check .`、`mypy speaking_practice tests/benchmark_recognition.py tests/frozen_rollback.py tests/upgrade.py` 通过。`cargo test --locked --offline --features python-candidate --bin speaking-practice` 21/21。重新执行 `pwsh -NoProfile -File scripts/build-candidate.ps1`，本轮 0.2.0 覆盖上次同名本地产物，127 个文件共计 MSI 248,653,218 字节，SHA-256 `65982a0ba16437e91ce421aba4d6d2c026c740a06954e202da1b0fb8fd00298a`。MinGW 多清单警告仍在。 | 开发机通过 |
+| T017 · 解包窗口复测 | 首次出现窗口意外关闭，原因未定位。独立执行 `node --check scripts/check-python-host.cjs`、Prettier 和两次 `python verify_candidate.py --window` 通过。单实例、静音和有声预览复用两个工作进程、重复确认只成功一次、并发模拟评分、翻译、撤权、后端重建及手动重发通过。两次原音均为 320,044 字节，回复分别为 40,526 和 40,400 字节，重启前后回读一致。两次退出码 0，未发现残留。 | 复测通过，保留偶发关闭风险 |
+| T018 · 冻结后端回退 | 在 `src-tauri/` 执行 `cargo test --locked --offline --features python-candidate --test baseline frozen_rollback -- --ignored --nocapture`，upgrade、clear、incompatible 三阶段通过。旧版 Store 与清单匹配的冻结后端依次打开同一中文临时库。核对新增、单侧删除、原音、部分评分、问候、水平、清空与撤权，清除模拟 SOE 后 DeepSeek 配置仍在。第二写入者被拒，遇到未知表时读取和写入均拒绝，库和音频逐字节不变。 | 数据层通过 |
+| T017、T018 · 独立复核 | 两份报告的 52 组对照重算一致。候选 MSI 及 125 个后端文件散列一致。独立执行候选版 `cargo test --locked --offline --features python-candidate --test baseline` 常规基线 11/11，另跑上面的回退测试 1/1，格式与 Clippy 通过。复核单独清除 SOE 后仍保留 DeepSeek，临时目录已回收。 | 通过 |
+| AC-001 至 AC-015 · 产品验收 | 干净机安装升级、实体设备、真实服务、整机性能和安装级回退尚未验证。 | 未验证 |
 
 ## 接续工作
 
-T002 与 T016 待在无开发环境的 Windows 11 x64 上分别断网复测冻结探针和[候选安装包](../../backend/README.md#干净机离线走查)，核对许可与升级后的文件。切换前单独验证热日志与 WAL 的无副本恢复。T017 保留实机和经授权的真实服务及性能对照，T018 用隔离数据执行安装级回退演练。不要在正式聊天目录试跑候选程序。
+T002 与 T016 待在无开发环境的 Windows 11 x64 上分别断网复测冻结探针和[候选安装包](../../backend/README.md#干净机离线走查)，核对许可与升级后的文件。切换前单独验证热日志与 WAL 的无副本恢复。T017 继续核对窗口稳定性、应用启动、首字首声、句间停顿、全进程峰值、实体设备与经授权的真实服务。T018 用隔离数据执行安装级回退演练。不要在正式聊天目录试跑候选程序。

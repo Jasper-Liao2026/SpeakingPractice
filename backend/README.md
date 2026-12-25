@@ -100,6 +100,20 @@ if ($LASTEXITCODE -eq 0) {
 
 包内 `backend/speech/licenses/` 保存模型许可、来源和 Python、NumPy、PyInstaller 许可。发布前还需逐项核实 eSpeak NG 对应源码提供方式、OpenSSL、libffi、Windows 运行库与其他随包二进制的再分发条件。
 
+## T017 识别对照与 T018 回退演练
+
+从仓库根目录执行。先按上文准备完整旧版语音资源和匹配源码的候选 MSI。请等构建、原生窗口检查和其他负载结束再计时。此处只使用合成样本、临时库和模拟凭据状态。
+
+```powershell
+& .\backend\.venv\Scripts\python.exe -u backend/tests/benchmark_recognition.py "$env:TEMP\recognition.json"
+Set-Location src-tauri
+cargo test --locked --features python-candidate --test baseline frozen_rollback -- --ignored --nocapture
+```
+
+识别脚本核对 T001 资源和候选运行时清单，用本机合成的同一份 WAV 交替测试两端。每个时长各重新创建三次模型进程，再复用最后一组十次。冷启动包含语音进程和模型加载，系统文件缓存未清空。输出每轮耗时、进度、文本、单进程峰值工作集和 10 秒样本的容差判定。候选预览由 ASR 进程完成分段和转写，`vadMs` 为空。加 `--separate` 可单独测先调用 VAD、再调用 ASR 的旧顺序。脚本未计入界面、宿主和云请求时间。
+
+回退测试由旧版 Store 创建临时库，每次关闭旧连接后，测试宿主通过私有管道驱动候选包对应的冻结后端。仅提供模拟配置状态和清钥响应。核对单写入者、原音、单侧删除、撤权、清空、重新升级及未知表拒写。测试不启动桌面宿主，不安装或卸载软件。
+
 ## T002 语音冻结试验
 
 ```powershell
