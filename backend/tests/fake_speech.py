@@ -23,6 +23,16 @@ while raw := source.read(8):
     serial, size = struct.unpack("<II", raw)
     data = source.read(size)
     match test:
+        case "silence" | "after" | "combined" | "body" | "wrong_id":
+            if test == "after":
+                emit(b"One", True)
+            flags = 1 << 30
+            if test == "combined":
+                flags |= 1 << 31
+            if test == "body":
+                flags |= 1
+            sink.write(struct.pack("<II", serial + (test == "wrong_id"), flags))
+            sink.flush()
         case "hang":
             emit(b"One", True)
             time.sleep(60)

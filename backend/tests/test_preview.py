@@ -30,6 +30,11 @@ class FakeSpeech:
         self.detect = AsyncMock(return_value=True)
         self.transcribe = AsyncMock(return_value=TEXT)
 
+    async def recognize(self, wav: bytes, progress: Progress) -> str | None:
+        if not await self.detect(wav):
+            return None
+        return await self.transcribe(wav, progress)
+
 
 def test_private_until_one_confirmation_and_no_second_recognition(
     tmp_path: Path,

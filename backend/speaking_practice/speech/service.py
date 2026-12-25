@@ -7,7 +7,7 @@ import sys
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
-from .frames import HEAD, MAX_FRAME, PARTIAL, frame
+from .frames import HEAD, MAX_FRAME, PARTIAL, SILENCE, frame
 from .wav import validate_recording, validate_wav
 
 TIMEOUT = 90.0
@@ -39,7 +39,7 @@ class _Slot:
         self.root, self.mode = root, mode
         self.lock = asyncio.Lock()
         self.process: asyncio.subprocess.Process | None = None
-        self._active: asyncio.Task[bytes] | None = None
+        self._active: asyncio.Task[bytes | None] | None = None
         self.request = 0
         self.closed = False
 
@@ -78,7 +78,9 @@ class _Slot:
         async with self.lock:
             await self._stop()
 
-    async def infer(self, data: bytes, progress: Progress | None = None) -> bytes:
+    async def infer(
+        self, data: bytes, progress: Progress | None = None
+    ) -> bytes | None:
         if not 0 < len(data) <= MAX_FRAME:
             raise SpeechError(PROBLEM)
         try:
@@ -112,7 +114,7 @@ class _Slot:
         process: asyncio.subprocess.Process,
         data: bytes,
         progress: Progress | None,
-    ) -> bytes:
+    ) -> bytes | None:
         sink, source = process.stdin, process.stdout
         assert sink is not None and source is not None
         self.request = self.request % 0xFFFFFFFF + 1
@@ -121,13 +123,13 @@ class _Slot:
         previous = ""
         while True:
             request, flags = HEAD.unpack(await source.readexactly(HEAD.size))
+            if request != self.request:
+                raise ValueError
+            if flags == SILENCE and self.mode == "asr" and not previous:
+                return None
             size = flags & ~PARTIAL
             partial = bool(flags & PARTIAL)
-            if (
-                request != self.request
-                or size > MAX_FRAME
-                or (partial and self.mode != "asr")
-            ):
+            if size > MAX_FRAME or (partial and self.mode != "asr"):
                 raise ValueError
             result = await source.readexactly(size)
             if self.mode == "asr":
@@ -164,17 +166,30 @@ class Speech:
         validate_recording(wav)
         return await self._vad.infer(wav) == b"\1"
 
-    async def transcribe(self, wav: bytes, progress: Progress | None = None) -> str:
+    async def recognize(
+        self, wav: bytes, progress: Progress | None = None
+    ) -> str | None:
         validate_recording(wav)
-        text = (await self._asr.infer(wav, progress)).decode()
+        result = await self._asr.infer(wav, progress)
+        if result is None:
+            return None
+        text = result.decode()
         if not any(c.isascii() and c.isalnum() for c in text):
+            raise SpeechError(NO_ENGLISH)
+        return text
+
+    async def transcribe(self, wav: bytes, progress: Progress | None = None) -> str:
+        text = await self.recognize(wav, progress)
+        if text is None:
             raise SpeechError(NO_ENGLISH)
         return text
 
     async def synthesize(self, text: str) -> bytes:
         if not text.strip():
             raise SpeechError("没有可朗读的内容。")
-        return await self._tts.infer(text.encode())
+        audio = await self._tts.infer(text.encode())
+        assert audio is not None  # 仅转写进程允许静音终态。
+        return audio
 
     async def close(self) -> None:
         await asyncio.gather(self._vad.close(), self._asr.close(), self._tts.close())

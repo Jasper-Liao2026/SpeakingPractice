@@ -20,6 +20,9 @@ from speaking_practice.storage.store import Store
 
 
 class Voice:
+    async def recognize(self, wav, progress):
+        raise AssertionError("已确认的录音不能重复预览")
+
     def __init__(self):
         self.texts = []
         self.failure = None

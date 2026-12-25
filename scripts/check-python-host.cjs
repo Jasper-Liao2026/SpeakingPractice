@@ -336,7 +336,7 @@ async function voiceRound(sourceId) {
   assert.equal(reply.parent, voice.id);
   assert.equal(reply.translation, "很好！");
   assert.ok(voice.replied && voice.audio && reply.audio);
-  assert.equal(children(Number(python[0])).length, 3);
+  assert.deepEqual(children(Number(python[0])).sort(), workers.sort());
   console.log(
     "voice, concurrent chat + scores, translation, WAV",
     await round.evaluate((r) => r.sizes),
@@ -345,7 +345,7 @@ async function voiceRound(sourceId) {
   assert.equal((await snapshot()).settings.consent, null);
   await configure("clearSoe");
   assert.equal((await snapshot()).soe, false);
-  console.log("local TTS and VAD, isolated SOE revoked", workers);
+  console.log("local TTS and ASR with VAD, isolated SOE revoked", workers);
   assert.deepEqual(children(first.pid), python);
   process.kill(Number(python[0]));
   await wait(350);

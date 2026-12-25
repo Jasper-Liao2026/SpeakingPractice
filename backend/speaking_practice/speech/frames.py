@@ -4,6 +4,7 @@ from struct import Struct
 
 HEAD = Struct("<II")  # 请求编号、小端正文长度（最高位表示累计转写）
 PARTIAL = 1 << 31
+SILENCE = 1 << 30  # 仅 ASR，独立终态，无正文且不能出现在累计转写之后。
 MAX_FRAME = 32 << 20
 
 

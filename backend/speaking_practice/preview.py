@@ -14,9 +14,7 @@ from .storage.store import Storage, Store
 
 
 class Recognizer(Protocol):
-    async def detect(self, wav: bytes) -> bool: ...
-
-    async def transcribe(self, wav: bytes, progress: Progress | None = None) -> str: ...
+    async def recognize(self, wav: bytes, progress: Progress) -> str | None: ...
 
 
 @dataclass
@@ -70,10 +68,11 @@ class Preview:
                 draft.emitting = False
             self._require(draft.key)
 
-        if not await self.speech.detect(wav):
-            return None
+        result = await self.speech.recognize(wav, emit)
         self._require(draft.key)
-        text = (await self.speech.transcribe(wav, emit)).strip()
+        if result is None:
+            return None
+        text = result.strip()
         if not any(c.isascii() and c.isalnum() for c in text):
             raise SpeechError(NO_ENGLISH)
         return text

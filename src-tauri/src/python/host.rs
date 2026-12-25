@@ -310,9 +310,8 @@ impl Host {
             ("discard_preview", Some(Value::String(id))) => pipe.cancel(Cancel::Preview(id)),
             _ => {}
         }
-        // 预览顺序执行两次 90 秒推理。满一分钟的 SOE 最多四片，每片 40 秒。
+        // 预览在同一进程内完成检测和转写。满一分钟的 SOE 最多四片，每片 40 秒。
         let timeout = match op {
-            "preview" => 190,
             "process" if args["stage"] == "soe" => 170,
             _ => 100,
         };

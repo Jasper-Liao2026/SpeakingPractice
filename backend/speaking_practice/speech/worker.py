@@ -9,7 +9,7 @@ if not __package__:
     sys.path.insert(0, str(backend))
     sys.path.append(str(backend / ".venv/Lib/site-packages"))
 
-from speaking_practice.speech.frames import HEAD, MAX_FRAME, frame
+from speaking_practice.speech.frames import HEAD, MAX_FRAME, SILENCE, frame
 
 
 def serve(mode: str) -> None:
@@ -36,6 +36,10 @@ def serve(mode: str) -> None:
             segments = models.detect(root, models.read_samples(data))
             if mode == "vad":
                 emit(bytes([bool(segments)]))
+            elif not segments:
+                # 预览和旧录音转写共用分段。静音时无需加载 Whisper。
+                sink.write(HEAD.pack(request, SILENCE))
+                sink.flush()
             else:
                 text = models.transcribe(
                     root, segments, lambda s: emit(s.encode(), True)

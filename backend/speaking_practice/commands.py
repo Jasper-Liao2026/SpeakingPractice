@@ -22,6 +22,10 @@ Progress = Callable[[object], Awaitable[None]]
 
 
 class Models(Recognizer, Protocol):
+    async def detect(self, wav: bytes) -> bool: ...
+
+    async def transcribe(self, wav: bytes) -> str: ...
+
     async def synthesize(self, text: str) -> bytes: ...
 
 

@@ -35,6 +35,60 @@ def test_pcm_header_and_limit() -> None:
             validate_recording(bytes(broken))
 
 
+def test_silence_is_distinct_from_empty_transcription(fake) -> None:
+    speech, replies = fake
+    replies["asr"] = "silence"
+
+    async def exercise() -> None:
+        try:
+            assert await speech.recognize(WAV) is None
+            process = speech._asr.process
+            with pytest.raises(SpeechError, match="未识别到英语"):
+                await speech.transcribe(WAV)
+            assert process and speech._asr.process is process
+            assert speech._vad.process is None
+        finally:
+            await speech.close()
+        replies["asr"] = ""
+        other = Speech(speech._asr.root)
+        try:
+            with pytest.raises(SpeechError, match="未识别到英语"):
+                await other.recognize(WAV)
+        finally:
+            await other.close()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(
+    ("mode", "reply"),
+    [
+        ("asr", "after"),
+        ("asr", "combined"),
+        ("asr", "body"),
+        ("asr", "wrong_id"),
+        ("vad", "silence"),
+        ("tts", "silence"),
+    ],
+)
+def test_illegal_silence_frame_stops_worker(fake, mode: str, reply: str) -> None:
+    speech, replies = fake
+    replies[mode] = reply
+    slot = getattr(speech, "_" + mode)
+
+    async def exercise() -> None:
+        try:
+            with pytest.raises(SpeechError, match="组件不可用"):
+                await asyncio.wait_for(slot.infer(WAV), 5)
+            assert slot.process is None
+            replies["asr"] = "partial"
+            assert await speech.recognize(WAV) == "One two 3"
+        finally:
+            await speech.close()
+
+    asyncio.run(exercise())
+
+
 @pytest.fixture
 def fake(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     original = service._command
@@ -255,6 +309,8 @@ def test_damaged_model_then_repair_in_unicode_folder(tmp_path: Path) -> None:
             shutil.copyfile(ROOT / target.name, target)
             assert not await speech.detect(WAV)
             assert speech._asr.process is speech._tts.process is None
+            # 只提供 Silero，无 Whisper 时仍能正确结束静音预览。
+            assert await speech.recognize(WAV) is None
         finally:
             await speech.close()
         target.unlink()

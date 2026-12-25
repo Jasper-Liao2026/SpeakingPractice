@@ -101,10 +101,12 @@ async def check_preview(
         app = Sandbox(Vault("test", deny), root, speech)
         try:
             key = await app.dispatch("begin_preview", {}, b"", progress)
+            before = speech._vad.request, speech._asr.request
             text = await app.dispatch("preview", {"id": key}, wav, progress)
             assert text == expected and events == partials
             assert not list(root.iterdir())
             counts = speech._vad.request, speech._asr.request
+            assert counts == (before[0], before[1] + 1)
             row = await app.dispatch("confirm_preview", {"id": key}, b"", progress)
             assert isinstance(row, dict) and row["text"] == text
             assert row["detected"] and row["seconds"] == 60

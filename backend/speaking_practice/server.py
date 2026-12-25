@@ -163,6 +163,11 @@ class Call:
 class _FixtureSpeech:
     """仅供命令契约重放。网页和管道不能切换识别器。"""
 
+    async def recognize(self, wav: bytes, progress: Progress) -> str | None:
+        if not await self.detect(wav):
+            return None
+        return await self.transcribe(wav, progress)
+
     async def detect(self, wav: bytes) -> bool:
         return any(wav[44:])
 
