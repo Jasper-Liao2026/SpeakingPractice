@@ -11,16 +11,20 @@ from speaking_practice.storage.preflight import inspect, open_database
 from speaking_practice.storage.store import Store
 
 
+def inventory(root: Path) -> dict[Path, bytes]:
+    return {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+
 def check_upgrade(root: Path) -> None:
     assert root.resolve().parent == Path(gettempdir()).resolve()
-    before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+    before = inventory(root)
     assert len(before) == 4
     result = inspect(root)
     assert not result.fresh and not result.missing
-    assert before == {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+    assert before == inventory(root)
     with closing(open_database(root, sandbox=True)) as db:
         assert db.execute("SELECT count(*) FROM messages").fetchone() == (5,)
-    assert before == {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+    assert before == inventory(root)
 
 
 def round_trip(root: Path, mode: str) -> None:

@@ -2,6 +2,9 @@
 #[path = "../src/commands.rs"]
 mod commands;
 #[cfg(feature = "python-sandbox")]
+#[path = "baseline/rollback.rs"]
+mod rollback;
+#[cfg(feature = "python-sandbox")]
 #[path = "baseline/session.rs"]
 mod session;
 #[path = "../src/store.rs"]
