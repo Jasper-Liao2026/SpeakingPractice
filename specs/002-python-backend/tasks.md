@@ -1,8 +1,8 @@
 # 002 · Python 后端迁移更新计划
 
-**第四阶段 · 开发任务 14 / 18**　[迁移规格](spec.md) · [技术方案与接口清单](plan.md) · [001 更新进度](../001-voice-chat/update-voice-preview.md) · [原版验收记录](../001-voice-chat/tasks.md#验收记录)
+**第四阶段 · 开发任务 14 / 18 · T016 已生成候选 MSI，待干净机验证**　[迁移规格](spec.md) · [技术方案与接口清单](plan.md) · [001 更新进度](../001-voice-chat/update-voice-preview.md) · [原版验收记录](../001-voice-chat/tasks.md#验收记录)
 
-目标是让维护者能用 Python 直接修改全部后端业务。现有 Windows 客户端、聊天体验和数据格式保持兼容。发布时 Python 负责业务和本地推理，Tauri 只保留桌面和系统能力。用户不需要安装 Python。**隔离窗口的 14 个命令已接入 Python，已完成源码级会话对照和原生窗口验证。使用临时 SQLite 和 WAV，本机完成人声检测、转写与合成。对话、评分和翻译使用模拟云端响应。现有桌面程序继续使用旧后端，测试未打开实际聊天库或使用个人密钥。**
+目标是让维护者能用 Python 直接修改全部后端业务。现有 Windows 客户端、聊天体验和数据格式保持兼容。发布时 Python 负责业务和本地推理，Tauri 只保留桌面和系统能力。用户不需要安装 Python。**0.2.0 候选包只含 Python 业务后端，14 个命令已接入。已完成源码级会话对照和解包后的原生窗口验证。测试使用临时 SQLite 和 WAV、本地语音模型、模拟云端响应。现有桌面程序继续使用旧后端，未打开实际聊天库或使用个人密钥。**
 
 ## 如何使用
 
@@ -130,8 +130,15 @@ Python 环境按 [开发说明](../../backend/README.md) 准备。当前冻结�
 | T015 · Rust | 采用本机 rsproxy 离线缓存。独立执行 `cargo fmt -- --check`、`cargo test --locked --offline` 默认 35/35。核对清单后 `cargo test --locked --offline -- --ignored` 另过原版模型 1 项和双工 3 项。隔离版 `cargo test --locked --offline --features python-sandbox --bin speaking-practice` 20/20，含 27 条旧命令样例。`cargo clippy --locked --offline --all-targets -- -D warnings` 及增加 `--features python-sandbox` 的隔离检查均通过。默认 `cargo build --release --locked --offline --target-dir target/t015-release` 使用独立目录，未覆盖原版程序。仍有 MinGW 多清单及隔离构建 5 个旧依赖未用提示。 | 通过 |
 | T015 · Python 与本地模型 | CPython 3.12.16、sherpa-onnx 1.12.36。独立执行 `python -m pytest -q` 266/266、`ruff check .`、`ruff format --check .`、`mypy speaking_practice tests/compare_session.py`、`pip check`、`python -m build --no-isolation` 通过。另跑 `python -u tests/compare_speech.py`，静音、10 秒、停顿、60 秒和回读合成样本的检测、累计进度与终值一致。两条合成均 24 kHz，旧版与 Python 帧数分别 37,604/37,604、20,241/20,247，波形有差异。单次 10 秒检测加转写 834/1,127 ms，60 秒 788/824 ms，性能结论留待 T017。 | 通过 |
 | T015 · 原生通道与恢复 | 独立构建 `cargo build --locked --offline --features python-sandbox,tauri/custom-protocol`，根目录执行 `node scripts/check-python-host.cjs`。真实 WebView2 将隔离回复转为 10 秒样本，预览一次累计转写，两次确认仅一次成功。并发聊天、两项评分、分句和后续翻译均成功。换钥撤权、清钥后终止 Python，恢复四条消息，320,044 字节原音与 40,276 字节回复逐字节一致，手动再发才增至六条。关闭退出码 0，无遗留进程。审查后补充重复和越界帧检查，另用内存注入 4 组乱序与 12 组非法帧，复测通过。未使用个人记录、实体麦克风或真实云服务。 | 通过 |
+| T016 · 候选入口 | 架构独立评估后沿用宿主、协议、凭据槽和单实例管理。独立运行 `cargo test --locked --offline --features python-candidate --bin speaking-practice` 21/21，源码隔离版 20/20，候选版格式与全目标 Clippy 通过。仍有 MinGW 多清单及 5 个旧依赖未用提示。Python `python -m pytest -q` 279/279，`ruff check .`、`ruff format --check .`、`mypy speaking_practice freeze_backend.py freeze_speech.py frozen.py verify_candidate.py`、`pip check`、`python -m build --no-isolation` 通过。 | 开发机通过 |
+| T016 · 路径与数据保护 | 首次隔离握手因 Windows 扩展盘符前缀误判，改为核对同一目录。独立在中文含空格、百分号和井号的临时路径复测。正式存储策略在提交后强制结束进程，原先会因失效回滚日志拒绝重开。修复后独立运行 `pytest -q tests/test_preflight.py tests/test_candidate.py tests/test_storage.py` 48/48。另用冻结程序 `--serve`、临时空库和仅答未配置的模拟凭据管道执行快照、写入、正常退出、重开写入、强制结束、再次重开，三次快照依次 0、1、2 条，日志 0 字节。未知版本配三种日志时数据库、日志与孤立音频不变。超过系统普通路径上限的 283 字符样本停止打开，未改写数据。正式热日志与 WAL 恢复仍待验证。 | 限定范围通过 |
+| T016 · 构建与解包 | Windows 11 x64、CPython 3.12.16、sherpa-onnx 1.12.36、PyInstaller 6.22.3，使用本机 Rust 离线缓存。关闭占用构建目录的窗口后执行 `pwsh -NoProfile -File scripts/build-candidate.ps1`。本次 `SpeakingPractice_0.2.0_x64_zh-CN.msi` 为 248,587,682 字节，SHA-256 `993a01c887bb737ecba965386541a88edffbb02465a15b0cd76b89ccf83cd40d`。WiX 解包核对 127 个文件，含冻结清单内 124 个文件、清单、WebView2 加载器和仅修改 MSI 标记的宿主。独立重算全部散列。无旧 Node 运行时或业务脚本。 | 开发机通过 |
+| T016 · 安装包内的原生窗口 | 独立在 `backend/` 运行 `python verify_candidate.py --window`。临时中文目录、应用 PATH 仅 System32。第二次启动退出 0，24 kHz 回复、10 秒预览、双确认只成功一次、并发对话与两项评分、翻译、撤权通过。后台进程 28364 被终止后恢复为 4356，320,044 字节原音和 40,286 字节回复一致，仅手动重发后增加消息，关闭退出 0，未发现遗留进程。另用临时副本验证三种错误握手被拒、损坏 VAD 失败隔离。首次超时遗留的 WebView2 测试缓存 `SP-T004-TVpqaD` 清理被自动审批拒绝，后续脚本等待子进程退出后再清理。 | 开发机通过 |
+| T016 · 工具与基准 | 两个 CJS 脚本通过 `node --check`、Prettier 与 9 组错误输入检查。按[候选安装包说明](../../backend/README.md#t016-候选安装包)分别用 Node 24.15.0 和冻结 Python 跑 `--smoke`，各完成一轮分句静音播放。仅核对基准工具，未判定性能。 | 开发机通过 |
+| T016 · 离线核对脚本 | 独立用 WiX 在临时中文目录重建 MSI 文件树，按[干净机离线走查](../../backend/README.md#干净机离线走查)的命令运行 `verify-candidate-files.ps1`。修复目录末尾有反斜杠时首字符丢失的误报。Windows PowerShell 5.1 复测两种路径均通过，127 个文件共 410,209,670 字节。篡改清单一个字节、额外增加文件均被拒绝。正常检查前后内容与时间戳未变。 | 解包副本通过 |
+| T016 · 离线安装和许可 | 未获得无开发环境的干净 Windows 11 x64 测试机，未验证断网安装、升级、修复、重装、中文用户名和无控制台。模型、CPython、NumPy、PyInstaller 许可已随包，eSpeak NG 对应源码义务及 OpenSSL、libffi、Windows 运行库等分发条件待核实。 | 未验证 |
 | AC-001 至 AC-015 · 产品验收 | 隔离宿主使用临时数据、模拟服务和测试音频。正式业务、实体设备、安装升级、真实服务、性能对照和回退仍待执行。 | 未验证 |
 
 ## 接续工作
 
-T002 待在无开发工具的 Windows 11 x64 上断网复测整个冻结目录。下一步 T016，冻结完整 Python 入口和模型进程，建立只含一个业务后端的候选安装目录，核对资源、许可及旧版重建步骤。正式有日志的数据库需要无额外用户副本的恢复方案，切换前单独复核。不要在正式聊天目录试跑候选程序。
+T002 与 T016 待在无开发环境的 Windows 11 x64 上分别断网复测冻结探针和[候选安装包](../../backend/README.md#干净机离线走查)，核对许可与升级后的文件。切换前单独验证热日志与 WAL 的无副本恢复。T017 保留实机和经授权的真实服务及性能对照，T018 用隔离数据执行安装级回退演练。不要在正式聊天目录试跑候选程序。

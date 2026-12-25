@@ -55,6 +55,51 @@ Rust 单元测试以固定参数 `--fixture-speech` 重放旧版命令样例，�
 
 隔离宿主的 Python 业务进程只加载标准库和项目源码。对照脚本另用 NumPy 构造和比较样本。开发期的模型子进程用基础解释器以 `-I -B -S` 启动，只追加仓库源码和项目虚拟环境的依赖目录，在指定资源目录加载模型。以下冻结试验仍是早期探针，独立于常驻语音进程。
 
+## T016 候选安装包
+
+**开发机只运行隔离检查。** 0.2.0 与旧版共用产品标识和升级标识。安装会影响原版。直接双击候选程序会使用原聊天目录、系统凭据和真实服务。请勿在日常练习账户中安装或直接启动。源码默认构建仍为 0.1.0。
+
+准备好上述 Python 环境及根目录 README 所列前端、Rust 和 Windows 构建工具。在仓库根目录用 PowerShell 7 执行。首次准备依赖、WiX 和模型需要网络。构建前退出此前的候选窗口，以免占用输出文件。
+
+```powershell
+npm ci &&
+    pwsh -NoProfile -File scripts/build-candidate.ps1 &&
+    .\backend\.venv\Scripts\python.exe backend/verify_candidate.py --window
+```
+
+[构建脚本](../scripts/build-candidate.ps1) 用 `-ModelsOnly` 准备语音资源，再由 [冻结脚本](freeze_backend.py) 按 T001 清单校验并挑选模型、词典、音色和许可。PyInstaller 会重建 `backend/dist/sp-backend/`。业务进程和三个工作进程共用其中的解释器，最终安装目录无需 Node 或 Python 开发环境。只用 [候选配置](../src-tauri/tauri.candidate.conf.json) 和 `python-candidate` 一起构建。测试机须已安装 WebView2，MSI 不会自动下载。
+
+[检查脚本](verify_candidate.py) 使用 Tauri 缓存的 WiX 3.14.1 解包，核对安装目录、版本、升级标识、架构、宿主封装标记和每个文件。MSI 和同名 `.files.json` 位于 `src-tauri/target/t016/release/bundle/msi/`。每次重新构建后须一起更新两份文件。`--window` 额外把解包内容放进临时中文路径，调用 WebView2 验证脚本。它只传入 `--isolated-test`，使用临时库、内存凭据和模拟响应。隔离窗口的虚拟凭据与源码版相同。
+
+单独验证暂存程序和比较合成时，可用以下命令。旧版基准还需先运行不带 `-ModelsOnly` 的资源准备命令。基准只启动相应的语音进程，在静音 Edge 中测播放事件，默认将结果写入临时目录。去掉 `--smoke` 可跑全部样本。
+
+```powershell
+$candidate = (Resolve-Path src-tauri/target/t016/release/speaking-practice.exe).Path
+node scripts/check-python-host.cjs --candidate $candidate
+node scripts/benchmark-reply.cjs --backend node --smoke
+node scripts/benchmark-reply.cjs --backend python --candidate $candidate --smoke
+```
+
+### 干净机离线走查
+
+1. 使用没有个人数据、开发环境或云密钥的 Windows 11 x64 测试机，准备中文用户名和预装的 WebView2。旧版可在开发机的独立源码目录检出 `1df6e3b` 后按该版 README 执行 `npm ci`、`pwsh -File scripts/prepare-speech.ps1` 和 `npm run tauri -- build --bundles msi` 重建。保留旧版包与资源清单。
+2. 将候选 MSI、同次生成的 `.files.json` 和 [只读核对脚本](../scripts/verify-candidate-files.ps1) 放在同一测试目录。断网后分别走全新安装和从旧版升级两条路径。升级前退出旧程序，仅使用合成历史和测试音频。在安装、修复、卸载重装之后，从测试目录运行下列命令，按实际安装目录调整参数。脚本仅核对文件完整性，无法证明文件来源或真实安装行为。
+
+```powershell
+$app = Join-Path $env:ProgramFiles 'SpeakingPractice'
+powershell.exe -NoProfile -File .\verify-candidate-files.ps1 -Msi .\SpeakingPractice_0.2.0_x64_zh-CN.msi -InstallDir $app
+if ($LASTEXITCODE -eq 0) {
+    & (Join-Path $app 'speaking-practice.exe') --isolated-test
+} else {
+    throw '文件校验失败，停止测试'
+}
+```
+
+3. 确认标题含「Python 隔离测试」，输入测试文字并回听合成。最小化后重新执行上述校验和启动命令，确认原窗口恢复并聚焦，没有新开窗口。仅在获准使用测试麦克风时录一段无个人信息的英语，检查预览、丢弃、确认和回听。记录控制台弹窗、额外下载、退出后 `Get-Process -Name speaking-practice,sp-backend -ErrorAction SilentlyContinue` 的结果。隔离库随窗口关闭清理，无法验证跨安装的数据保留。
+4. 只在以上专用测试账户中用正常快捷方式核对升级后的合成历史、设置、回听及重启。旧版回退按[切换与回退](../specs/002-python-backend/plan.md#切换与回退)执行。不要用旧快照覆盖当前库。真实联网、计费与上传留到 T017 单独授权。
+
+包内 `backend/speech/licenses/` 保存模型许可、来源和 Python、NumPy、PyInstaller 许可。发布前还需逐项核实 eSpeak NG 对应源码提供方式、OpenSSL、libffi、Windows 运行库与其他随包二进制的再分发条件。
+
 ## T002 语音冻结试验
 
 ```powershell
