@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [string] $ModelHost = 'https://huggingface.co',
-    [string] $Registry = 'https://registry.npmjs.org'
+    [string] $Registry = 'https://registry.npmjs.org',
+    [switch] $ModelsOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -34,25 +35,28 @@ function Install-SpeechResource($Name, $Url, $Hash) {
     Copy-Item -LiteralPath (Get-SpeechResource $Name $Url $Hash) -Destination $path -Force
 }
 
-$nodeHash = '3331e1ffe19874215472217c5e94f5a0c6d8e18c4ac7111d3937aa0ad5e9b4a5'
-$node = Get-Command node.exe -ErrorAction SilentlyContinue
-if ($node -and (Get-FileHash $node.Source).Hash -eq $nodeHash) {
-    Copy-Item -LiteralPath $node.Source -Destination $destination -Force
-} else {
-    Install-SpeechResource 'node.exe' 'https://nodejs.org/dist/v24.15.0/win-x64/node.exe' $nodeHash
-}
+function Install-LegacyRuntime {
+    $nodeHash = '3331e1ffe19874215472217c5e94f5a0c6d8e18c4ac7111d3937aa0ad5e9b4a5'
+    $node = Get-Command node.exe -ErrorAction SilentlyContinue
+    if ($node -and (Get-FileHash $node.Source).Hash -eq $nodeHash) {
+        Copy-Item -LiteralPath $node.Source -Destination $destination -Force
+    } else {
+        Install-SpeechResource 'node.exe' 'https://nodejs.org/dist/v24.15.0/win-x64/node.exe' $nodeHash
+    }
 
-$packages = @{
-    'sherpa-onnx-node' = 'e0628325cc947d874d8fa7e5bed53e350679e98f66b5258e84721507787ffa6a'
-    'sherpa-onnx-win-x64' = '4a27ad3fd31649d91a56803cf7843769a57ad194f01bd403187d2b04df192762'
+    $packages = @{
+        'sherpa-onnx-node' = 'e0628325cc947d874d8fa7e5bed53e350679e98f66b5258e84721507787ffa6a'
+        'sherpa-onnx-win-x64' = '4a27ad3fd31649d91a56803cf7843769a57ad194f01bd403187d2b04df192762'
+    }
+    foreach ($name in $packages.Keys) {
+        $archive = Get-SpeechResource "$name-1.12.36.tgz" "$Registry/$name/-/$name-1.12.36.tgz" $packages[$name]
+        $folder = Join-Path $destination $name
+        New-Item -ItemType Directory -Force $folder | Out-Null
+        tar.exe -xf $archive -C $folder --strip-components 1
+        if ($LASTEXITCODE -ne 0) { throw "解压失败 $name" }
+    }
 }
-foreach ($name in $packages.Keys) {
-    $archive = Get-SpeechResource "$name-1.12.36.tgz" "$Registry/$name/-/$name-1.12.36.tgz" $packages[$name]
-    $folder = Join-Path $destination $name
-    New-Item -ItemType Directory -Force $folder | Out-Null
-    tar.exe -xf $archive -C $folder --strip-components 1
-    if ($LASTEXITCODE -ne 0) { throw "解压失败 $name" }
-}
+if (-not $ModelsOnly) { Install-LegacyRuntime }
 
 Install-SpeechResource 'silero_vad.onnx' 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx' '9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6'
 $whisper = "$ModelHost/csukuangfj/sherpa-onnx-whisper-base.en/resolve/59eea950fc76df2453efb57e6c0fd334548e8ffe"
@@ -79,7 +83,9 @@ foreach ($name in $voice.Keys) {
 
 # 随程序保留第三方许可证、版权声明和对应源码地址。
 $raw = 'https://raw.githubusercontent.com'
-Install-SpeechResource 'licenses/Node.txt' "$raw/nodejs/node/v24.15.0/LICENSE" '4573185d56580da2b890ba34a85a409257640f1c5632eade4300137266194d18'
+if (-not $ModelsOnly) {
+    Install-SpeechResource 'licenses/Node.txt' "$raw/nodejs/node/v24.15.0/LICENSE" '4573185d56580da2b890ba34a85a409257640f1c5632eade4300137266194d18'
+}
 Install-SpeechResource 'licenses/Sherpa.txt' "$raw/k2-fsa/sherpa-onnx/v1.12.36/LICENSE" 'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30'
 Install-SpeechResource 'licenses/Kokoro.txt' "$kokoro/LICENSE" 'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30'
 Install-SpeechResource 'licenses/Silero.txt' "$raw/snakers4/silero-vad/caddb3b7ce1dee88a14d5621a0e9a8fdeb2c2c48/LICENSE" '2e63e9a38b6e8fc0c7bc37ce174caca1862870856c6daf5697cfb785e925520b'
@@ -88,7 +94,7 @@ Install-SpeechResource 'licenses/ONNXRuntime.txt' "$raw/microsoft/onnxruntime/v1
 Install-SpeechResource 'licenses/ONNXRuntimeNotices.txt' "$raw/microsoft/onnxruntime/v1.23.2/ThirdPartyNotices.txt" 'e9e90971a8e75a9a8ac0c6412e29c1202d079998389915aa485f46c816c3b4cc'
 Install-SpeechResource 'licenses/eSpeak.txt' "$raw/csukuangfj/espeak-ng/f6fed6c58b5e0998b8e68c6610125e2d07d595a7/COPYING" '8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903'
 Install-SpeechResource 'licenses/Piper.txt' "$raw/csukuangfj/piper-phonemize/78a788e0b719013401572d70fef372e77bff8e43/LICENSE.md" '13746d509d74e55ea2265fbef204bb7cdbf84a8315b0207e988326cb54387028'
-@'
+$sources = @'
 Node.js v24.15.0 https://github.com/nodejs/node/tree/v24.15.0
 sherpa-onnx 1.12.36 https://github.com/k2-fsa/sherpa-onnx/tree/v1.12.36
 ONNX Runtime 1.23.2 https://github.com/microsoft/onnxruntime/tree/v1.23.2
@@ -97,6 +103,9 @@ Piper phonemize https://github.com/csukuangfj/piper-phonemize/tree/78a788e0b7190
 Silero VAD v4 https://github.com/snakers4/silero-vad
 Whisper base.en INT8 https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base.en
 Kokoro v1.0 INT8 af_heart https://huggingface.co/csukuangfj/kokoro-int8-multi-lang-v1_0
-'@ | Set-Content -LiteralPath (Join-Path $destination 'licenses/Sources.txt') -Encoding UTF8
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'speech-worker.cjs') -Destination $destination -Force
+'@
+$sources.Replace("`r`n", "`n") | Set-Content -LiteralPath (Join-Path $destination 'licenses/Sources.txt') -Encoding utf8NoBOM
+if (-not $ModelsOnly) {
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'speech-worker.cjs') -Destination $destination -Force
+}
 Write-Host "本地语音组件已就绪 $destination"

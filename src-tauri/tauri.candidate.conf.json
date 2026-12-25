@@ -1,0 +1,14 @@
+{
+  "version": "0.2.0",
+  "bundle": {
+    "resources": {
+      "../backend/dist/sp-backend/": "backend/"
+    },
+    "windows": {
+      "webviewInstallMode": { "type": "skip" },
+      "wix": {
+        "upgradeCode": "61639c97-f980-583e-84d9-715cafb29f05"
+      }
+    }
+  }
+}
