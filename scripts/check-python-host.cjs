@@ -1,4 +1,4 @@
-// Windows 隔离入口端到端验证。只启动已构建的 python-sandbox 程序。
+// 默认验证源码隔离窗口。--candidate <宿主 exe 绝对路径> 仅以隔离参数启动候选程序。
 // 第二次启动必须复用原窗口。模拟后台丢失后，只有用户再次按 Enter 才能发送。
 const fs = require("node:fs"),
   path = require("node:path"),
@@ -7,23 +7,53 @@ const fs = require("node:fs"),
 const { spawn, execFileSync } = require("node:child_process"),
   { chromium } = require("@playwright/test");
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const exe = path.resolve(
-  __dirname,
-  "../src-tauri/target/debug/speaking-practice.exe",
-);
+const args = process.argv.slice(2);
+const candidate = args.length > 0;
+if (candidate) {
+  assert(
+    args.length === 2 &&
+      args[0] === "--candidate" &&
+      path.isAbsolute(args[1]) &&
+      path.extname(args[1]).toLowerCase() === ".exe",
+    "用法：node scripts/check-python-host.cjs [--candidate <宿主 exe 绝对路径>]",
+  );
+}
+const exe = candidate
+  ? args[1]
+  : path.resolve(__dirname, "../src-tauri/target/debug/speaking-practice.exe");
 const binary = fs.readFileSync(exe);
-assert(
-  binary.includes(Buffer.from("sandbox-1")) &&
-    !binary.includes(Buffer.from("chat.sqlite3")),
-);
+const packaged = binary.includes("candidate-test-1");
+if (candidate) {
+  assert(packaged && binary.includes("--isolated-test"), "缺少候选隔离入口");
+  const backend = path.join(path.dirname(exe), "backend");
+  assert(fs.statSync(path.join(backend, "sp-backend.exe")).isFile());
+  assert(fs.statSync(path.join(backend, "speech")).isDirectory());
+} else {
+  assert(
+    !packaged &&
+      binary.includes("sandbox-1") &&
+      !binary.includes("chat.sqlite3"),
+    "请先构建 python-sandbox 隔离窗口",
+  );
+}
+const processName = candidate ? "sp-backend.exe" : "python.exe";
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "SP-T004-"));
+// Windows 环境键忽略大小写，移除原有 Path，确保没有开发工具回退路径。
+const env = candidate
+  ? Object.fromEntries(
+      Object.entries(process.env).filter(
+        ([name]) => !/^(path$|python|_?pyi_|webview2_)/i.test(name),
+      ),
+    )
+  : { ...process.env };
+if (candidate) env.PATH = path.join(process.env.SystemRoot, "System32");
 const launch = () =>
-  spawn(exe, [], {
+  spawn(exe, candidate ? ["--isolated-test"] : [], {
     windowsHide: true,
     cwd: root,
     stdio: "ignore",
     env: {
-      ...process.env,
+      ...env,
       WEBVIEW2_USER_DATA_FOLDER: root,
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
         "--remote-debugging-port=0 --mute-audio",
@@ -37,7 +67,7 @@ const children = (id) =>
       "-Command",
       '(Get-CimInstance Win32_Process -Filter "ParentProcessId=' +
         id +
-        " AND Name='python.exe'\").ProcessId",
+        ` AND Name='${processName}'").ProcessId`,
     ],
     { windowsHide: true, encoding: "utf8" },
   )
@@ -46,7 +76,7 @@ const children = (id) =>
     .filter(Boolean);
 const first = launch();
 let browser, second;
-async function until(fn, ms = 15000) {
+async function until(fn, ms = candidate ? 30000 : 15000) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
     const value = await fn();
@@ -221,7 +251,7 @@ async function voiceRound(sourceId) {
       ?.pages()
       .find((p) => p.url().includes("tauri.localhost")),
   );
-  page.setDefaultTimeout(8000);
+  page.setDefaultTimeout(candidate ? 30000 : 8000);
   await page.getByText("今天想聊点什么？").waitFor();
   const python = await until(() => {
     const list = children(first.pid);
@@ -232,7 +262,13 @@ async function voiceRound(sourceId) {
   await until(() => second.exitCode !== null);
   assert.equal(second.exitCode, 0);
   assert.deepEqual(children(first.pid), python);
-  console.log("single instance", first.pid, python, second.exitCode);
+  console.log(
+    "single instance",
+    first.pid,
+    processName,
+    python,
+    second.exitCode,
+  );
   const box = page.getByRole("textbox");
   await box.fill("Hello, test!");
   await box.press("Enter");
@@ -357,8 +393,12 @@ async function voiceRound(sourceId) {
   })
   .finally(async () => {
     await browser?.close().catch(() => {});
-    for (const proc of [first, second])
-      if (proc && proc.exitCode === null) proc.kill();
+    for (const proc of [first, second]) {
+      if (proc && proc.exitCode === null && proc.signalCode === null) {
+        proc.kill();
+        await until(() => proc.exitCode !== null || proc.signalCode !== null);
+      }
+    }
     // 只清理本次 mkdtemp 创建的 WebView2 测试目录。
     if (
       path.dirname(root) === path.resolve(os.tmpdir()) &&
