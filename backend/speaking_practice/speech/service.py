@@ -21,6 +21,8 @@ class SpeechError(Exception):
 
 
 def _command(mode: str) -> list[str]:
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "--worker", mode]
     # 跳过 Windows venv 启动器，保证超时终止的是执行推理的进程。
     return [
         getattr(sys, "_base_executable", sys.executable),

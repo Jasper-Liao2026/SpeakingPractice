@@ -2,14 +2,16 @@
 
 import asyncio
 import json
+import sys
 from collections import deque
 from dataclasses import dataclass, field
+from enum import Enum
 from itertools import count
 from pathlib import Path
 from typing import BinaryIO
 from uuid import UUID
 
-from .commands import Sandbox
+from .commands import Commands
 from .errors import Rejected
 from .protocol import MAX_BLOCK, Frame, encode, read_frame
 from .providers.vault import VAULT_START, Vault, VaultError
@@ -17,8 +19,15 @@ from .speech import Speech
 from .speech.service import Progress
 from .speech.wav import header
 
+
+class Runtime(Enum):
+    DEVELOPMENT = "sandbox-1"
+    ISOLATED = "candidate-test-1"
+    INSTALLED = "candidate-1"
+
+
 HELLO = {
-    "build": "sandbox-1",
+    "build": Runtime.DEVELOPMENT.value,
     "capabilities": ["binary", "cancel", "progress", "vault"],
 }
 MAX_REQUESTS = 64
@@ -107,7 +116,7 @@ class Call:
         self.check_active()
         self.interruptible = True
 
-    async def execute(self, commands: Sandbox) -> None:
+    async def execute(self, commands: Commands) -> None:
         try:
             self.check_active()
             self.interruptible = True
@@ -172,7 +181,15 @@ class _FixtureSpeech:
 
 
 class Server:
-    def __init__(self, hello: Frame, *, fixture_speech: bool = False):
+    def __init__(
+        self,
+        hello: Frame,
+        *,
+        fixture_speech: bool = False,
+        runtime: Runtime = Runtime.DEVELOPMENT,
+    ):
+        _check(not fixture_speech or runtime is Runtime.DEVELOPMENT)
+        self.identity = {**HELLO, "build": runtime.value}
         self.writer = Writer()
         self.generation = hello.generation
         self.latest = hello.request
@@ -184,8 +201,12 @@ class Server:
         self.speech = (
             _FixtureSpeech() if fixture_speech else Speech(Path(args["models"]))
         )
-        self.commands = Sandbox(
-            self.vault, Path(args["root"]), self.speech, replay=fixture_speech
+        self.commands = Commands(
+            self.vault,
+            Path(args["root"]),
+            self.speech,
+            isolated=runtime is not Runtime.INSTALLED,
+            replay=fixture_speech,
         )
 
     def accept(self, frame: Frame, group: asyncio.TaskGroup) -> None:
@@ -248,7 +269,7 @@ class Server:
     async def _serve(self, hello: Frame, source: BinaryIO, sink: BinaryIO) -> None:
         async with asyncio.TaskGroup() as group:
             writer = group.create_task(self.writer.run(sink))
-            await Call(hello, self.writer, 0).finish(HELLO)
+            await Call(hello, self.writer, 0).finish(self.identity)
             while (frame := await asyncio.to_thread(read_frame, source)) is not None:
                 self.accept(frame, group)
             for call in self.pending.values():
@@ -269,7 +290,7 @@ def request_size(frame: Frame) -> int:
     return size
 
 
-def handshake(hello: Frame) -> None:
+def handshake(hello: Frame, runtime: Runtime = Runtime.DEVELOPMENT) -> None:
     _check(hello.kind == "request" and hello.operation == "hello")
     _check(
         hello.request < VAULT_START and str(UUID(hello.generation)) == hello.generation
@@ -278,20 +299,39 @@ def handshake(hello: Frame) -> None:
     args = hello.data["args"]
     assert isinstance(args, dict)
     _check(set(args) == {"build", "capabilities", "root", "models"})
-    _check(all(args[k] == value for k, value in HELLO.items()))
+    _check(
+        args["build"] == runtime.value and args["capabilities"] == HELLO["capabilities"]
+    )
     for name in ("root", "models"):
         _check(isinstance(args[name], str))
         folder = Path(args[name])
         _check(folder.is_absolute() and folder.is_dir())
+    if runtime is not Runtime.DEVELOPMENT:
+        # Tauri、Windows 和冻结引导器可能对同一目录使用不同的长路径前缀。
+        _check(Path(args["models"]).samefile(Path(sys.executable).parent / "speech"))
+        root = Path(args["root"])
+        if runtime is Runtime.INSTALLED:
+            _check(root.name == "com.jasperliao.speakingpractice")
+        else:
+            _check(root.name.startswith("SpeakingPractice-test-"))
 
 
-def run(source: BinaryIO, sink: BinaryIO, *, fixture_speech: bool = False) -> None:
+def run(
+    source: BinaryIO,
+    sink: BinaryIO,
+    *,
+    fixture_speech: bool = False,
+    runtime: Runtime = Runtime.DEVELOPMENT,
+) -> None:
     hello = read_frame(source)
     if hello is None:
         raise EOFError
-    handshake(hello)
+    handshake(hello, runtime)
     args = hello.data["args"]
     assert isinstance(args, dict)
     root = Path(args["root"])
-    _check(root == Path.cwd() and root.name.startswith("SpeakingPractice-test-"))
-    asyncio.run(Server(hello, fixture_speech=fixture_speech).serve(hello, source, sink))
+    _check(root.samefile(Path.cwd()))
+    if runtime is Runtime.DEVELOPMENT:
+        _check(root.name.startswith("SpeakingPractice-test-"))
+    server = Server(hello, fixture_speech=fixture_speech, runtime=runtime)
+    asyncio.run(server.serve(hello, source, sink))

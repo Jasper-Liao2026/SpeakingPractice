@@ -1,4 +1,4 @@
-"""隔离开发入口。云端由内存传输模拟，窗口和测试共用业务流程。"""
+"""宿主启动时选定传输与存储策略，网页命令不能切换。"""
 
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -8,7 +8,7 @@ from .errors import Rejected
 from .jobs import Job, Jobs
 from .narration import INCOMPLETE, Narration
 from .preview import Preview, Recognizer
-from .providers import offline, scoring
+from .providers import http, offline, scoring
 from .providers.deepseek import DeepSeek
 from .providers.tencent import Tencent
 from .providers.vault import Vault
@@ -29,19 +29,32 @@ def speech_error(error: SpeechError) -> Rejected:
     return Rejected("no_english" if str(error) == NO_ENGLISH else "speech")
 
 
-class Sandbox:
+class Commands:
     def __init__(
-        self, vault: Vault, root: Path, speech: Models, *, replay: bool = False
+        self,
+        vault: Vault,
+        root: Path,
+        speech: Models,
+        *,
+        isolated: bool,
+        replay: bool = False,
     ):
-        self.storage = Storage(root, sandbox=True)
+        if replay and not isolated:
+            raise ValueError("正式模式不能回放测试结果")
+        self.storage = Storage(root, sandbox=isolated)
         self.jobs = Jobs(self.storage)
         self.preview = Preview(self.storage, speech)
         self.settings = Settings(
-            self.storage, vault, offline.verify, self.jobs.revoke, self._topic
+            self.storage,
+            vault,
+            offline.verify if isolated else http.verify_deepseek,
+            self.jobs.revoke,
+            self._topic,
         )
         self.speech = speech
-        self.deepseek = DeepSeek(vault, offline.request)
-        self.tencent = Tencent(vault, offline.request)
+        request = offline.request if isolated else http.request
+        self.deepseek = DeepSeek(vault, request)
+        self.tencent = Tencent(vault, request)
         self.replay = replay
         self.sentences: dict[str, Narration] = {}
 
@@ -226,3 +239,10 @@ class Sandbox:
             await self.storage.run(Store.require, key)
             return audio
         raise Rejected
+
+
+class Sandbox(Commands):
+    """离线对照脚本始终使用临时数据与内存响应。"""
+
+    def __init__(self, vault: Vault, root: Path, speech: Models):
+        super().__init__(vault, root, speech, isolated=True)
