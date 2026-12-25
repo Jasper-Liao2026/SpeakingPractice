@@ -40,6 +40,85 @@ def test_new_install_and_sole_writer(tmp_path: Path) -> None:
     assert not inspect(root).fresh
 
 
+@pytest.mark.skipif(os.name != "nt", reason="仅 Windows 本地扩展路径")
+def test_extended_drive_path_uses_same_database(tmp_path: Path) -> None:
+    root = tmp_path / "中文 目录 # %"
+    root.mkdir()
+    extended = Path("\\\\?\\" + str(root))
+    with closing(open_database(extended)) as db, db:
+        db.execute("UPDATE settings SET data=json_set(data,'$.topic',3)")
+    for folder in (root, extended):
+        with closing(open_database(folder)) as db:
+            assert db.execute(
+                "SELECT json_extract(data,'$.topic') FROM settings"
+            ).fetchone() == (3,)
+
+
+def test_committed_data_survives_killed_exclusive_owner(tmp_path: Path) -> None:
+    code = """
+import os, sys
+from pathlib import Path
+from speaking_practice.storage.store import Store
+store = Store(Path(sys.argv[1]))
+old = store.add("deleted private sample")
+store.add("keep")
+store.remove(old["id"])
+os._exit(17)
+"""
+    proc = subprocess.run(
+        [sys.executable, "-c", code, str(tmp_path)],
+        cwd=Path(__file__).resolve().parents[1],
+        check=False,
+        timeout=15,
+    )
+    assert proc.returncode == 17
+    before = inventory(tmp_path)
+    assert before.get(DATABASE + "-journal", b"") == b""
+    assert all(b"deleted private sample" not in data for data in before.values())
+    assert not inspect(tmp_path).fresh
+    assert inventory(tmp_path) == before
+    with closing(open_database(tmp_path)) as db:
+        assert db.execute(
+            "SELECT json_extract(data,'$.text') FROM messages"
+        ).fetchall() == [("keep",)]
+
+
+@pytest.mark.parametrize("content", [b"", bytes(28) + b"old pages"])
+def test_inactive_journal_preflight_does_not_copy_or_change_files(
+    tmp_path: Path, content: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    open_database(tmp_path).close()
+    (tmp_path / (DATABASE + "-journal")).write_bytes(content)
+    before = inventory(tmp_path)
+    monkeypatch.setattr(
+        preflight, "TemporaryDirectory", lambda: pytest.fail("不应复制用户库")
+    )
+    assert not inspect(tmp_path).fresh
+    assert inventory(tmp_path) == before
+    open_database(tmp_path).close()
+
+
+@pytest.mark.parametrize(
+    "suffix,content",
+    [
+        ("-journal", bytes(27)),
+        ("-journal", b"bad" + bytes(512)),
+        ("-wal", b""),
+        ("-shm", b""),
+    ],
+)
+def test_unknown_sidecars_stop_before_recovery(
+    tmp_path: Path, suffix: str, content: bytes
+) -> None:
+    open_database(tmp_path).close()
+    (tmp_path / (DATABASE + "-journal")).touch()
+    (tmp_path / (DATABASE + suffix)).write_bytes(content)
+    before = inventory(tmp_path)
+    with pytest.raises(Incompatible):
+        open_database(tmp_path)
+    assert inventory(tmp_path) == before
+
+
 def test_failed_first_install_can_retry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -160,6 +239,9 @@ os._exit(17)
     if not wal:
         assert log.read_bytes()[:8] != bytes(8)
     before = inventory(tmp_path)
+    with pytest.raises(Incompatible):
+        open_database(tmp_path)
+    assert inventory(tmp_path) == before
     assert not inspect(tmp_path, sandbox=True).fresh
     assert before == inventory(tmp_path)
     with closing(open_database(tmp_path, sandbox=True)) as db:

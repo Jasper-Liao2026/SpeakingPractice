@@ -112,6 +112,14 @@ def plain(path: Path) -> None:
 
 
 def _connect(path: Path, mode: str) -> sqlite3.Connection:
+    # pathlib 会把扩展盘符的问号编码为 URI 主机名。只处理普通本地盘符，
+    # 去掉前缀后仍须指向同一文件，不能把设备路径或 UNC 改写成本机路径。
+    if os.name == "nt" and re.fullmatch(r"\\\\\?\\[A-Za-z]:", path.drive):
+        local = Path(str(path)[4:])
+        check(local.parent.samefile(path.parent))
+        if path.exists():
+            check(local.samefile(path))
+        path = local
     db = sqlite3.connect(path.as_uri() + "?mode=" + mode, uri=True, timeout=0.5)
     try:
         db.execute("PRAGMA trusted_schema=OFF")
@@ -191,8 +199,16 @@ def inspect(root: Path, *, sandbox: bool = False) -> Inspection:
     try:
         # WAL 即使以 ro 打开也可能改写共享内存。只在隔离样本上预演恢复，
         # 不让 SQLite 接触原件的配套日志，拒绝为正式用户自动制作副本。
-        if any(item.exists() for item in files[1:]):
-            check(sandbox)
+        sidecars = any(item.exists() for item in files[1:])
+        if sidecars and not sandbox:
+            # 独占连接在提交后可能保留已清零的回滚日志。只读检查主库，
+            # 不改写或删除日志，写入前仍由 SQLite 独占打开并重新验证。
+            check(files[1].exists() and not any(item.exists() for item in files[2:]))
+            with files[1].open("rb") as journal:
+                check(journal.read(28) in (b"", bytes(28)))
+            with closing(_connect(path, "ro&immutable=1")) as db:
+                return Inspection(False, _verify(db, folder))
+        if sidecars:
             with TemporaryDirectory() as temp:
                 for item in files[:3]:
                     if item.exists():
@@ -236,6 +252,8 @@ def open_database(root: Path, *, sandbox: bool = False) -> sqlite3.Connection:
     db = _connect(path, "rw")
     try:
         db.execute("PRAGMA locking_mode=EXCLUSIVE")
+        # 独占模式下已失效日志可能留到关库，提交后由 SQLite 截去旧页面。
+        check(db.execute("PRAGMA journal_size_limit=0").fetchone() == (0,))
         with db:
             db.execute("BEGIN EXCLUSIVE")
             _verify(db, root / "audio")
