@@ -1,4 +1,4 @@
-//! 隔离开发入口。编译时只注册一套命令，原版的存储与凭据模块不参与构建。
+//! Python 宿主。编译时只注册一套命令，原版的存储与凭据模块不参与构建。
 mod host;
 mod transport;
 mod vault;
@@ -24,7 +24,7 @@ async fn configure(
     value: String,
     secret_id: String,
 ) -> Result<Value> {
-    // 仅放行约定的虚拟凭据，其他密钥不进入 Python 管道。
+    // 隔离窗口仅放行约定的虚拟凭据。正式凭据由 Python 校验。
     let allowed = match action.as_str() {
         "deepseek" => {
             secret_id.is_empty()
@@ -33,7 +33,7 @@ async fn configure(
         "soe" => secret_id == "mockId" && matches!(value.as_str(), "mock-key" | "mock-new"),
         _ => secret_id.is_empty(),
     };
-    if !allowed {
+    if state.isolated() && !allowed {
         return Err("隔离测试仅接受指定的虚拟凭据。");
     }
     state
@@ -155,20 +155,47 @@ fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> 
     ])
 }
 
+#[cfg(feature = "python-candidate")]
+fn isolated_mode(args: &[std::ffi::OsString]) -> Option<bool> {
+    match args {
+        [] => Some(false),
+        [arg] if arg == "--isolated-test" => Some(true),
+        _ => None,
+    }
+}
+
 pub fn run(builder: tauri::Builder<tauri::Wry>) {
+    #[cfg(feature = "python-candidate")]
+    let Some(isolated) = isolated_mode(&std::env::args_os().skip(1).collect::<Vec<_>>()) else {
+        std::process::exit(2);
+    };
+    #[cfg(not(feature = "python-candidate"))]
+    let isolated = true;
     let mut context = tauri::generate_context!();
-    let config = context.config_mut();
-    config.identifier.push_str(".sandbox");
-    let main = &mut config.app.windows[0];
-    main.title = "SpeakingPractice · Python 隔离测试 · 模拟回复，退出即清空".into();
-    main.decorations = true;
+    if isolated {
+        let config = context.config_mut();
+        config.identifier.push_str(".sandbox");
+        let main = &mut config.app.windows[0];
+        main.title = "SpeakingPractice · Python 隔离测试 · 模拟回复，退出即清空".into();
+        main.decorations = true;
+    }
     register(builder)
-        .setup(|app| {
+        .setup(move |app| {
+            #[cfg(feature = "python-candidate")]
+            {
+                let data = if isolated {
+                    None
+                } else {
+                    Some(app.path().app_local_data_dir()?)
+                };
+                app.manage(Host::packaged(app.path().resource_dir()?, data)?);
+            }
+            #[cfg(not(feature = "python-candidate"))]
             app.manage(Host::default());
             Ok(())
         })
         .build(context)
-        .expect("无法打开隔离测试窗口")
+        .expect("无法打开口语练习窗口")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
                 tauri::async_runtime::block_on(app.state::<Host>().shutdown());

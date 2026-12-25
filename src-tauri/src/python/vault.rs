@@ -5,9 +5,9 @@ use std::sync::{Arc, Mutex};
 
 // 按窗口隔离。一次恢复前后的两个凭据线程共享同一把锁。
 #[derive(Clone)]
-pub(super) struct SandboxVault(pub(super) Arc<Mutex<Vault>>);
+pub(super) struct SharedVault(pub(super) Arc<Mutex<Vault>>);
 
-impl Default for SandboxVault {
+impl Default for SharedVault {
     fn default() -> Self {
         Self(Arc::new(Mutex::new(Vault::sandbox())))
     }
@@ -63,6 +63,14 @@ pub(super) struct Vault {
 }
 
 impl Vault {
+    #[cfg(any(test, feature = "python-candidate"))]
+    pub(super) fn windows(service: &str) -> keyring::Result<Self> {
+        Ok(Self {
+            deepseek: Entry::new(service, "deepseek")?,
+            soe: Entry::new(service, "soe")?,
+        })
+    }
+
     pub(super) fn sandbox() -> Self {
         // 使用 keyring 的单条内存凭据，避免修改进程级凭据后端或写入个人账户。
         fn simulated(value: &str) -> Entry {
@@ -161,10 +169,7 @@ mod tests {
     fn windows_round_trip_in_random_service_matches_old_keyring_layout() {
         // 和 cloud.rs 使用相同的 Entry 构造方式及 SOE 的二元组格式。
         let service = format!("SpeakingPractice.Test.{}", uuid::Uuid::new_v4());
-        let open = || Vault {
-            deepseek: Entry::new(&service, "deepseek").unwrap(),
-            soe: Entry::new(&service, "soe").unwrap(),
-        };
+        let open = || Vault::windows(&service).unwrap();
         struct Cleanup(Entry);
         impl Drop for Cleanup {
             fn drop(&mut self) {

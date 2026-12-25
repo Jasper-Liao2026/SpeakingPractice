@@ -1,11 +1,12 @@
 use super::{
     transport::{Cancel, Transport},
-    vault::SandboxVault,
+    vault::SharedVault,
     Result,
 };
 use serde_json::{json, Value};
 use std::{
-    fs, io,
+    ffi::OsString,
+    io,
     os::windows::{
         io::{AsRawHandle, FromRawHandle, OwnedHandle},
         process::CommandExt,
@@ -28,11 +29,13 @@ use windows_sys::Win32::System::{
     Threading::CREATE_NO_WINDOW,
 };
 
+#[cfg(not(feature = "python-candidate"))]
 const START: &str = "无法启动 Python 隔离后端，请检查开发环境后重试。";
+#[cfg(feature = "python-candidate")]
+const START: &str = "无法启动本地后端，请检查安装文件和应用数据目录。";
 const HANDSHAKE: &str = "Python 后端握手失败，请检查版本和资源目录。";
 const OFFLINE: &str = "后端连接中断，请先核对历史记录。未自动重发请求。";
 const RESTART: &str = "后端恢复失败，请重启应用。";
-const BUILD: &str = "sandbox-1";
 const CAPABILITIES: [&str; 4] = ["binary", "cancel", "progress", "vault"];
 
 fn contain(child: &Child) -> io::Result<OwnedHandle> {
@@ -59,18 +62,37 @@ fn contain(child: &Child) -> io::Result<OwnedHandle> {
     }
 }
 
+#[derive(Clone)]
 struct Launch {
     executable: PathBuf,
-    entry: PathBuf,
+    args: Vec<OsString>,
+    build: &'static str,
     models: PathBuf,
 }
 
 impl Launch {
+    #[cfg(feature = "python-candidate")]
+    fn packaged(resources: PathBuf, isolated: bool) -> Self {
+        let backend = resources.join("backend");
+        let (mode, build) = if isolated {
+            ("--isolated-test", "candidate-test-1")
+        } else {
+            ("--serve", "candidate-1")
+        };
+        Self {
+            executable: backend.join("sp-backend.exe"),
+            args: vec![mode.into()],
+            build,
+            models: backend.join("speech"),
+        }
+    }
+
+    #[cfg(any(test, not(feature = "python-candidate")))]
     fn development() -> Result<Self> {
         let project = Path::new(env!("CARGO_MANIFEST_DIR"));
         let backend = project.parent().ok_or(START)?.join("backend");
         // 直接启动基础解释器，避免 Windows venv 启动器再派生不受控进程。
-        let cfg = fs::read_to_string(backend.join(".venv/pyvenv.cfg")).map_err(|_| START)?;
+        let cfg = std::fs::read_to_string(backend.join(".venv/pyvenv.cfg")).map_err(|_| START)?;
         let home = cfg
             .lines()
             .find_map(|s| s.strip_prefix("home = "))
@@ -79,9 +101,21 @@ impl Launch {
         if !executable.is_absolute() {
             return Err(START);
         }
+        let mut args = vec![
+            "-I".into(),
+            "-B".into(),
+            "-S".into(),
+            backend
+                .join("speaking_practice/__main__.py")
+                .into_os_string(),
+        ];
+        if cfg!(test) {
+            args.push("--fixture-speech".into());
+        }
         Ok(Self {
             executable,
-            entry: backend.join("speaking_practice/__main__.py"),
+            args,
+            build: "sandbox-1",
             models: project.join("speech"),
         })
     }
@@ -94,12 +128,9 @@ struct Session {
 }
 
 impl Session {
-    async fn start(launch: Launch, root: &Path, vault: SandboxVault) -> Result<Self> {
+    async fn start(launch: Launch, root: &Path, vault: SharedVault) -> Result<Self> {
         let mut cmd = Command::new(&launch.executable);
-        cmd.args(["-I", "-B", "-S"]).arg(&launch.entry);
-        // 旧版契约使用固定的 WAV 和转写，隔离窗口仍加载本机识别模型。
-        #[cfg(test)]
-        cmd.arg("--fixture-speech");
+        cmd.args(&launch.args);
         cmd.current_dir(root)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -129,14 +160,13 @@ impl Session {
             child,
             _job: job,
         };
-        let hello =
-            json!({"build":BUILD,"capabilities":CAPABILITIES,"root":root,"models":launch.models});
+        let hello = json!({"build":launch.build,"capabilities":CAPABILITIES,"root":root,"models":launch.models});
         let (reply, bytes) = session
             .pipe
             .call("hello", hello, vec![], None, Duration::from_secs(5))
             .await
             .map_err(|_| HANDSHAKE)?;
-        if reply != json!({"build":BUILD,"capabilities":CAPABILITIES}) || !bytes.is_empty() {
+        if reply != json!({"build":launch.build,"capabilities":CAPABILITIES}) || !bytes.is_empty() {
             return Err(HANDSHAKE);
         }
         Ok(session)
@@ -158,22 +188,77 @@ impl Drop for Session {
     }
 }
 
-#[derive(Default)]
 struct State {
     session: Option<Session>,
-    root: Option<TempDir>,
-    vault: SandboxVault,
+    temporary: Option<TempDir>,
+    vault: SharedVault,
     attempts: u8,
     stopped: bool,
 }
 
-#[derive(Default)]
-pub(super) struct Host(Mutex<State>);
+impl State {
+    fn new(vault: SharedVault) -> Self {
+        Self {
+            session: None,
+            temporary: None,
+            vault,
+            attempts: 0,
+            stopped: false,
+        }
+    }
+}
+
+pub(super) struct Host {
+    state: Mutex<State>,
+    persistent: Option<PathBuf>,
+    packaged: Option<Launch>,
+}
+
+#[cfg(any(test, not(feature = "python-candidate")))]
+impl Default for Host {
+    fn default() -> Self {
+        Self {
+            state: Mutex::new(State::new(SharedVault::default())),
+            persistent: None,
+            packaged: None,
+        }
+    }
+}
 
 impl Host {
+    #[cfg(feature = "python-candidate")]
+    pub(super) fn packaged(resources: PathBuf, data: Option<PathBuf>) -> keyring::Result<Self> {
+        let launch = Launch::packaged(resources, data.is_none());
+        let vault = if data.is_some() {
+            let entries = super::vault::Vault::windows("SpeakingPractice")?;
+            SharedVault(Arc::new(std::sync::Mutex::new(entries)))
+        } else {
+            SharedVault::default()
+        };
+        Ok(Self {
+            state: Mutex::new(State::new(vault)),
+            persistent: data,
+            packaged: Some(launch),
+        })
+    }
+
+    pub(super) fn isolated(&self) -> bool {
+        self.persistent.is_none()
+    }
+
+    fn launch(&self) -> Result<Launch> {
+        match &self.packaged {
+            Some(launch) => Ok(launch.clone()),
+            #[cfg(any(test, not(feature = "python-candidate")))]
+            None => Launch::development(),
+            #[cfg(all(feature = "python-candidate", not(test)))]
+            None => Err(START),
+        }
+    }
+
     // 只有首次读取快照或断开后的下一次读取快照可以拉起进程。
     async fn connection(&self, op: &str) -> Result<Arc<Transport>> {
-        let mut state = self.0.lock().await;
+        let mut state = self.state.lock().await;
         if state.stopped {
             return Err(OFFLINE);
         }
@@ -190,17 +275,22 @@ impl Host {
             return Err(RESTART);
         }
         state.attempts += 1;
-        if state.root.is_none() {
-            state.root = Some(
-                tempfile::Builder::new()
-                    .prefix("SpeakingPractice-test-")
-                    .tempdir()
-                    .map_err(|_| START)?,
-            );
-        }
-        let root = state.root.as_ref().ok_or(START)?;
-        let session =
-            Session::start(Launch::development()?, root.path(), state.vault.clone()).await?;
+        let launch = self.launch()?;
+        let root = if let Some(data) = &self.persistent {
+            std::fs::create_dir_all(data).map_err(|_| START)?;
+            data.as_path()
+        } else {
+            if state.temporary.is_none() {
+                state.temporary = Some(
+                    tempfile::Builder::new()
+                        .prefix("SpeakingPractice-test-")
+                        .tempdir()
+                        .map_err(|_| START)?,
+                );
+            }
+            state.temporary.as_ref().ok_or(START)?.path()
+        };
+        let session = Session::start(launch, root, state.vault.clone()).await?;
         let pipe = session.pipe.clone();
         state.session = Some(session);
         Ok(pipe)
@@ -230,7 +320,7 @@ impl Host {
             .call(op, args, wav, events, Duration::from_secs(timeout))
             .await;
         if pipe.closed() {
-            let mut state = self.0.lock().await;
+            let mut state = self.state.lock().await;
             if state
                 .session
                 .as_ref()
@@ -255,10 +345,10 @@ impl Host {
     }
 
     pub(super) async fn shutdown(&self) {
-        let mut state = self.0.lock().await;
+        let mut state = self.state.lock().await;
         state.stopped = true;
         state.session.take();
-        state.root.take();
+        state.temporary.take();
     }
 }
 

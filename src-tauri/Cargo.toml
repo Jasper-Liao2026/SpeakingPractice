@@ -5,6 +5,7 @@ edition = "2021"
 
 [features]
 python-sandbox = ["dep:tempfile", "dep:windows-sys"]
+python-candidate = ["python-sandbox"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

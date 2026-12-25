@@ -64,7 +64,7 @@ fn dropped_channel_does_not_break_other_requests() {
         );
     }
     assert_eq!(
-        pipes.read(&frames[..], "run", SandboxVault::default()),
+        pipes.read(&frames[..], "run", SharedVault::default()),
         Err(OFFLINE)
     ); // 读到测试流末尾
     for answer in [&mut first, &mut second] {
@@ -190,7 +190,7 @@ fn virtual_vault_rejects_unknown_slots_operations_and_duplicate_ids() {
 #[test]
 fn disconnected_vault_queue_cannot_replace_credentials() {
     let pipes = Arc::new(Pipes::default());
-    let shared = SandboxVault::default();
+    let shared = SharedVault::default();
     let guard = shared.0.lock().unwrap();
     let (executed, done) = mpsc::channel();
     let tx = pipes.vault_worker(shared.clone(), move |entries, job| {
@@ -224,7 +224,7 @@ fn waiting_for_vault_does_not_block_command_responses() {
     let pipes = Arc::new(Pipes::default());
     let (started, waiting) = mpsc::channel();
     let (release, pause) = mpsc::channel();
-    let tx = pipes.vault_worker(SandboxVault::default(), move |entries, request| {
+    let tx = pipes.vault_worker(SharedVault::default(), move |entries, request| {
         started.send(()).unwrap();
         pause.recv_timeout(Duration::from_secs(3)).unwrap();
         entries.execute(request)

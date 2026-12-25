@@ -1,5 +1,5 @@
 //! 双向管道按代隔离。读写线程只拥有管道，子进程的退出和回收由宿主负责。
-use super::vault::{Request, SandboxVault, Vault};
+use super::vault::{Request, SharedVault, Vault};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -325,7 +325,7 @@ impl Pipes {
 
     fn vault_worker(
         self: &Arc<Self>,
-        entries: SandboxVault,
+        entries: SharedVault,
         execute: impl Fn(&Vault, Request) -> Value + Send + 'static,
     ) -> mpsc::SyncSender<(Header, Request)> {
         // 系统调用可能阻塞。一个有界队列串行执行，等待期间不持有管道路由锁。
@@ -360,7 +360,7 @@ impl Pipes {
         self: &Arc<Self>,
         mut stdout: impl Read,
         generation: &str,
-        entries: SandboxVault,
+        entries: SharedVault,
     ) -> Result<()> {
         let vault = self.vault_worker(entries, Vault::execute);
         loop {
@@ -417,7 +417,7 @@ impl Transport {
         stdin: ChildStdin,
         stdout: ChildStdout,
         generation: String,
-        vault: SandboxVault,
+        vault: SharedVault,
     ) -> Self {
         let pipes = Arc::new(Pipes::default());
         let reader = pipes.clone();
