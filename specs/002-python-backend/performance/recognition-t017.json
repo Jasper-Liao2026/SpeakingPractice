@@ -1,0 +1,836 @@
+{
+  "environment": {
+    "os": "10.0.26300",
+    "cpu": "AMD Ryzen 7 8845HS w/ Radeon 780M Graphics",
+    "node": "v24.15.0",
+    "python": "3.12.16",
+    "sherpa": "1.12.36",
+    "nodeSha256": "3331e1ffe19874215472217c5e94f5a0c6d8e18c4ac7111d3937aa0ad5e9b4a5",
+    "pythonSha256": "e8bc9f5ef02c6e6a3b2eb5febed0b3366ba579354d78590cb37ceb9983dffded",
+    "manifestSha256": "039a6c6989fbeaa05aaafad19708db123441415bfd5e2005870dc396cff1016f",
+    "limits": {
+      "cold": 3,
+      "absoluteMs": 100,
+      "warm": 10,
+      "rule": "max",
+      "relative": 0.1
+    }
+  },
+  "separateVad": false,
+  "cases": [
+    {
+      "seconds": 10,
+      "wavSha256": "cde1181526b4ed787718ed47c9230586e4287d0231f091ae46268d1aa039236f",
+      "summary": {
+        "cold": {
+          "node": {
+            "medianMs": 936,
+            "maxMs": 940
+          },
+          "python": {
+            "medianMs": 920,
+            "maxMs": 1087
+          },
+          "limitMs": 1036,
+          "withinLimit": true
+        },
+        "warm": {
+          "node": {
+            "medianMs": 171.5,
+            "maxMs": 183
+          },
+          "python": {
+            "medianMs": 150.5,
+            "maxMs": 155
+          },
+          "limitMs": 271.5,
+          "withinLimit": true
+        }
+      },
+      "runs": [
+        {
+          "cold": true,
+          "order": [
+            "node",
+            "python"
+          ],
+          "node": {
+            "ms": 912,
+            "vadMs": 150,
+            "text": "Yesterday I go shopping.",
+            "partials": [],
+            "peakBytes": {
+              "vad": 70561792,
+              "asr": 382779392
+            }
+          },
+          "python": {
+            "ms": 1087,
+            "vadMs": null,
+            "text": "Yesterday I go shopping.",
+            "partials": [],
+            "peakBytes": {
+              "asr": 378478592
+            }
+          }
+        },
+        {
+          "cold": true,
+          "order": [
+            "python",
+            "node"
+          ],
+          "python": {
+            "ms": 920,
+            "vadMs": null,
+            "text": "Yesterday I go shopping.",
+            "partials": [],
+            "peakBytes": {
+              "asr": 377954304
+            }
+          },
+          "node": {
+            "ms": 936,
+            "vadMs": 152,
+            "text": "Yesterday I go shopping.",
+            "partials": [],
+            "peakBytes": {
+              "vad": 70729728,
+              "asr": 383254528
+            }
+          }
+        },
+        {
+          "cold": true,
+          "order": [
+            "node",
+            "python"
+          ],
+          "node": {
+            "ms": 940,
+            "vadMs": 156,
+            "text": "Yesterday I go shopping.",
+            "partials": [],
+            "peakBytes": {
+              "vad": 70586368,
+              "asr": 382140416
+            }
+          },
+          "python": {
+            "ms": 878,
+            "vadMs": null,
+            "text": "Yesterday I go shopping.",
+            "partials": [],
+            "peakBytes": {
+              "asr": 378445824
+            }
+          }
+        },
+        {
+          "cold": false,
+          "order": [
+            "python",
+            "node"
+          ],
+          "python": {
+            "ms": 150,
+            "vadMs": null,
+            "text": "Yesterday I go shopping.",
+            "partials": [],
+            "peakBytes": {
+              "asr": 416964608
+            }
+          },
+          "node": {
+            "ms": 183,
+            "vadMs": 33,
+            "text": "Yesterday I go shopping.",
+            "partials": [],
+            "peakBytes": {
+              "vad": 72859648,
+              "asr": 422088704
+            }
+          }
+        },
+        {
+          "cold": false,
+          "order": [
+            "node",
+            "python"
+          ],
+          "node": {
+            "ms": 171,
+            "vadMs": 30,
+            "text": "Yesterday I go shopping.",
+            "partials": [],
+            "peakBytes": {
+              "vad": 72859648,
+              "asr": 425787392
+            }
+          },
+          "python": {
+            "ms": 151,
+            "vadMs": null,
+            "text": "Yesterday I go shopping.",
+            "partials": [],
+            "peakBytes": {
+              "asr": 418930688
+            }
+          }
+        },
+        {
+          "cold": false,
+          "order": [
+            "python",
+            "node"
+          ],
+          "python": {
+            "ms": 150,
+            "vadMs": null,
+            "text": "Yesterday I go shopping.",
+            "partials": [],
+            "peakBytes": {
+              "asr": 418930688
+            }
+          },
+          "node": {
+            "ms": 171,
+            "vadMs": 31,
+            "text": "Yesterday I go shopping.",
+            "partials": [],
+            "peakBytes": {
+              "vad": 74678272,
+              "asr": 428052480
+            }
+          }
+        },
+        {
+          "cold": false,
+          "order": [
+            "node",
+            "python"
+          ],
+          "node": {
+            "ms": 179,
+            "vadMs": 32,
+            "text": "Yesterday I go shopping.",
+            "partials": [],
+            "peakBytes": {
+              "vad": 77336576,
+              "asr": 430108672
+            }
+          },
+          "python": {
+            "ms": 144,
+            "vadMs": null,
+            "text": "Yesterday I go shopping.",
+            "partials": [],
+            "peakBytes": {
+              "asr": 418930688
+            }
+          }
+        },
+        {
+          "cold": false,
+          "order": [
+            "python",
+            "node"
+          ],
+          "python": {
+            "ms": 155,
+            "vadMs": null,
+            "text": "Yesterday I go shopping.",
+            "partials": [],
+            "peakBytes": {
+              "asr": 418930688
+            }
+          },
+          "node": {
+            "ms": 169,
+            "vadMs": 30,
+            "text": "Yesterday I go shopping.",
+            "partials": [],
+            "peakBytes": {
+              "vad": 78921728,
+              "asr": 432201728
+            }
+          }
+        },
+        {
+          "cold": false,
+          "order": [
+            "node",
+            "python"
+          ],
+          "node": {
+            "ms": 174,
+            "vadMs": 30,
+            "text": "Yesterday I go shopping.",
+            "partials": [],
+            "peakBytes": {
+              "vad": 80977920,
+              "asr": 434282496
+            }
+          },
+          "python": {
+            "ms": 151,
+            "vadMs": null,
+            "text": "Yesterday I go shopping.",
+            "partials": [],
+            "peakBytes": {
+              "asr": 418930688
+            }
+          }
+        },
+        {
+          "cold": false,
+          "order": [
+            "python",
+            "node"
+          ],
+          "python": {
+            "ms": 153,
+            "vadMs": null,
+            "text": "Yesterday I go shopping.",
+            "partials": [],
+            "peakBytes": {
+              "asr": 418930688
+            }
+          },
+          "node": {
+            "ms": 171,
+            "vadMs": 30,
+            "text": "Yesterday I go shopping.",
+            "partials": [],
+            "peakBytes": {
+              "vad": 83083264,
+              "asr": 436379648
+            }
+          }
+        },
+        {
+          "cold": false,
+          "order": [
+            "node",
+            "python"
+          ],
+          "node": {
+            "ms": 173,
+            "vadMs": 29,
+            "text": "Yesterday I go shopping.",
+            "partials": [],
+            "peakBytes": {
+              "vad": 85176320,
+              "asr": 438472704
+            }
+          },
+          "python": {
+            "ms": 151,
+            "vadMs": null,
+            "text": "Yesterday I go shopping.",
+            "partials": [],
+            "peakBytes": {
+              "asr": 418930688
+            }
+          }
+        },
+        {
+          "cold": false,
+          "order": [
+            "python",
+            "node"
+          ],
+          "python": {
+            "ms": 145,
+            "vadMs": null,
+            "text": "Yesterday I go shopping.",
+            "partials": [],
+            "peakBytes": {
+              "asr": 418930688
+            }
+          },
+          "node": {
+            "ms": 170,
+            "vadMs": 31,
+            "text": "Yesterday I go shopping.",
+            "partials": [],
+            "peakBytes": {
+              "vad": 87232512,
+              "asr": 440610816
+            }
+          }
+        },
+        {
+          "cold": false,
+          "order": [
+            "node",
+            "python"
+          ],
+          "node": {
+            "ms": 172,
+            "vadMs": 29,
+            "text": "Yesterday I go shopping.",
+            "partials": [],
+            "peakBytes": {
+              "vad": 89292800,
+              "asr": 442863616
+            }
+          },
+          "python": {
+            "ms": 148,
+            "vadMs": null,
+            "text": "Yesterday I go shopping.",
+            "partials": [],
+            "peakBytes": {
+              "asr": 418930688
+            }
+          }
+        }
+      ]
+    },
+    {
+      "seconds": 60,
+      "wavSha256": "4fdd59efd007264cc19eb656635a5c59a28a030ef8a231b1734aa5eb164c4001",
+      "summary": {
+        "cold": {
+          "node": {
+            "medianMs": 1422,
+            "maxMs": 1432
+          },
+          "python": {
+            "medianMs": 1304,
+            "maxMs": 1314
+          }
+        },
+        "warm": {
+          "node": {
+            "medianMs": 699.5,
+            "maxMs": 989
+          },
+          "python": {
+            "medianMs": 551.0,
+            "maxMs": 821
+          }
+        }
+      },
+      "runs": [
+        {
+          "cold": true,
+          "order": [
+            "node",
+            "python"
+          ],
+          "node": {
+            "ms": 1419,
+            "vadMs": 303,
+            "text": "Yesterday I go shopping. Pretty good. Yesterday I go shopping.",
+            "partials": [
+              "Yesterday I go shopping.",
+              "Yesterday I go shopping. Pretty good."
+            ],
+            "peakBytes": {
+              "vad": 96931840,
+              "asr": 401162240
+            }
+          },
+          "python": {
+            "ms": 1304,
+            "vadMs": null,
+            "text": "Yesterday I go shopping. Pretty good. Yesterday I go shopping.",
+            "partials": [
+              "Yesterday I go shopping.",
+              "Yesterday I go shopping. Pretty good."
+            ],
+            "peakBytes": {
+              "asr": 396742656
+            }
+          }
+        },
+        {
+          "cold": true,
+          "order": [
+            "python",
+            "node"
+          ],
+          "python": {
+            "ms": 1314,
+            "vadMs": null,
+            "text": "Yesterday I go shopping. Pretty good. Yesterday I go shopping.",
+            "partials": [
+              "Yesterday I go shopping.",
+              "Yesterday I go shopping. Pretty good."
+            ],
+            "peakBytes": {
+              "asr": 397611008
+            }
+          },
+          "node": {
+            "ms": 1432,
+            "vadMs": 317,
+            "text": "Yesterday I go shopping. Pretty good. Yesterday I go shopping.",
+            "partials": [
+              "Yesterday I go shopping.",
+              "Yesterday I go shopping. Pretty good."
+            ],
+            "peakBytes": {
+              "vad": 97017856,
+              "asr": 400449536
+            }
+          }
+        },
+        {
+          "cold": true,
+          "order": [
+            "node",
+            "python"
+          ],
+          "node": {
+            "ms": 1422,
+            "vadMs": 302,
+            "text": "Yesterday I go shopping. Pretty good. Yesterday I go shopping.",
+            "partials": [
+              "Yesterday I go shopping.",
+              "Yesterday I go shopping. Pretty good."
+            ],
+            "peakBytes": {
+              "vad": 97124352,
+              "asr": 401240064
+            }
+          },
+          "python": {
+            "ms": 1256,
+            "vadMs": null,
+            "text": "Yesterday I go shopping. Pretty good. Yesterday I go shopping.",
+            "partials": [
+              "Yesterday I go shopping.",
+              "Yesterday I go shopping. Pretty good."
+            ],
+            "peakBytes": {
+              "asr": 397877248
+            }
+          }
+        },
+        {
+          "cold": false,
+          "order": [
+            "python",
+            "node"
+          ],
+          "python": {
+            "ms": 526,
+            "vadMs": null,
+            "text": "Yesterday I go shopping. Pretty good. Yesterday I go shopping.",
+            "partials": [
+              "Yesterday I go shopping.",
+              "Yesterday I go shopping. Pretty good."
+            ],
+            "peakBytes": {
+              "asr": 424906752
+            }
+          },
+          "node": {
+            "ms": 671,
+            "vadMs": 177,
+            "text": "Yesterday I go shopping. Pretty good. Yesterday I go shopping.",
+            "partials": [
+              "Yesterday I go shopping.",
+              "Yesterday I go shopping. Pretty good."
+            ],
+            "peakBytes": {
+              "vad": 112218112,
+              "asr": 434188288
+            }
+          }
+        },
+        {
+          "cold": false,
+          "order": [
+            "node",
+            "python"
+          ],
+          "node": {
+            "ms": 666,
+            "vadMs": 174,
+            "text": "Yesterday I go shopping. Pretty good. Yesterday I go shopping.",
+            "partials": [
+              "Yesterday I go shopping.",
+              "Yesterday I go shopping. Pretty good."
+            ],
+            "peakBytes": {
+              "vad": 112218112,
+              "asr": 470171648
+            }
+          },
+          "python": {
+            "ms": 529,
+            "vadMs": null,
+            "text": "Yesterday I go shopping. Pretty good. Yesterday I go shopping.",
+            "partials": [
+              "Yesterday I go shopping.",
+              "Yesterday I go shopping. Pretty good."
+            ],
+            "peakBytes": {
+              "asr": 424906752
+            }
+          }
+        },
+        {
+          "cold": false,
+          "order": [
+            "python",
+            "node"
+          ],
+          "python": {
+            "ms": 531,
+            "vadMs": null,
+            "text": "Yesterday I go shopping. Pretty good. Yesterday I go shopping.",
+            "partials": [
+              "Yesterday I go shopping.",
+              "Yesterday I go shopping. Pretty good."
+            ],
+            "peakBytes": {
+              "asr": 424906752
+            }
+          },
+          "node": {
+            "ms": 699,
+            "vadMs": 194,
+            "text": "Yesterday I go shopping. Pretty good. Yesterday I go shopping.",
+            "partials": [
+              "Yesterday I go shopping.",
+              "Yesterday I go shopping. Pretty good."
+            ],
+            "peakBytes": {
+              "vad": 142794752,
+              "asr": 482095104
+            }
+          }
+        },
+        {
+          "cold": false,
+          "order": [
+            "node",
+            "python"
+          ],
+          "node": {
+            "ms": 674,
+            "vadMs": 178,
+            "text": "Yesterday I go shopping. Pretty good. Yesterday I go shopping.",
+            "partials": [
+              "Yesterday I go shopping.",
+              "Yesterday I go shopping. Pretty good."
+            ],
+            "peakBytes": {
+              "vad": 142794752,
+              "asr": 482095104
+            }
+          },
+          "python": {
+            "ms": 518,
+            "vadMs": null,
+            "text": "Yesterday I go shopping. Pretty good. Yesterday I go shopping.",
+            "partials": [
+              "Yesterday I go shopping.",
+              "Yesterday I go shopping. Pretty good."
+            ],
+            "peakBytes": {
+              "asr": 424906752
+            }
+          }
+        },
+        {
+          "cold": false,
+          "order": [
+            "python",
+            "node"
+          ],
+          "python": {
+            "ms": 526,
+            "vadMs": null,
+            "text": "Yesterday I go shopping. Pretty good. Yesterday I go shopping.",
+            "partials": [
+              "Yesterday I go shopping.",
+              "Yesterday I go shopping. Pretty good."
+            ],
+            "peakBytes": {
+              "asr": 424906752
+            }
+          },
+          "node": {
+            "ms": 715,
+            "vadMs": 178,
+            "text": "Yesterday I go shopping. Pretty good. Yesterday I go shopping.",
+            "partials": [
+              "Yesterday I go shopping.",
+              "Yesterday I go shopping. Pretty good."
+            ],
+            "peakBytes": {
+              "vad": 155058176,
+              "asr": 502067200
+            }
+          }
+        },
+        {
+          "cold": false,
+          "order": [
+            "node",
+            "python"
+          ],
+          "node": {
+            "ms": 721,
+            "vadMs": 184,
+            "text": "Yesterday I go shopping. Pretty good. Yesterday I go shopping.",
+            "partials": [
+              "Yesterday I go shopping.",
+              "Yesterday I go shopping. Pretty good."
+            ],
+            "peakBytes": {
+              "vad": 155058176,
+              "asr": 502067200
+            }
+          },
+          "python": {
+            "ms": 577,
+            "vadMs": null,
+            "text": "Yesterday I go shopping. Pretty good. Yesterday I go shopping.",
+            "partials": [
+              "Yesterday I go shopping.",
+              "Yesterday I go shopping. Pretty good."
+            ],
+            "peakBytes": {
+              "asr": 424906752
+            }
+          }
+        },
+        {
+          "cold": false,
+          "order": [
+            "python",
+            "node"
+          ],
+          "python": {
+            "ms": 588,
+            "vadMs": null,
+            "text": "Yesterday I go shopping. Pretty good. Yesterday I go shopping.",
+            "partials": [
+              "Yesterday I go shopping.",
+              "Yesterday I go shopping. Pretty good."
+            ],
+            "peakBytes": {
+              "asr": 424910848
+            }
+          },
+          "node": {
+            "ms": 689,
+            "vadMs": 182,
+            "text": "Yesterday I go shopping. Pretty good. Yesterday I go shopping.",
+            "partials": [
+              "Yesterday I go shopping.",
+              "Yesterday I go shopping. Pretty good."
+            ],
+            "peakBytes": {
+              "vad": 155058176,
+              "asr": 502067200
+            }
+          }
+        },
+        {
+          "cold": false,
+          "order": [
+            "node",
+            "python"
+          ],
+          "node": {
+            "ms": 700,
+            "vadMs": 188,
+            "text": "Yesterday I go shopping. Pretty good. Yesterday I go shopping.",
+            "partials": [
+              "Yesterday I go shopping.",
+              "Yesterday I go shopping. Pretty good."
+            ],
+            "peakBytes": {
+              "vad": 155058176,
+              "asr": 502067200
+            }
+          },
+          "python": {
+            "ms": 571,
+            "vadMs": null,
+            "text": "Yesterday I go shopping. Pretty good. Yesterday I go shopping.",
+            "partials": [
+              "Yesterday I go shopping.",
+              "Yesterday I go shopping. Pretty good."
+            ],
+            "peakBytes": {
+              "asr": 424910848
+            }
+          }
+        },
+        {
+          "cold": false,
+          "order": [
+            "python",
+            "node"
+          ],
+          "python": {
+            "ms": 581,
+            "vadMs": null,
+            "text": "Yesterday I go shopping. Pretty good. Yesterday I go shopping.",
+            "partials": [
+              "Yesterday I go shopping.",
+              "Yesterday I go shopping. Pretty good."
+            ],
+            "peakBytes": {
+              "asr": 424910848
+            }
+          },
+          "node": {
+            "ms": 766,
+            "vadMs": 199,
+            "text": "Yesterday I go shopping. Pretty good. Yesterday I go shopping.",
+            "partials": [
+              "Yesterday I go shopping.",
+              "Yesterday I go shopping. Pretty good."
+            ],
+            "peakBytes": {
+              "vad": 155058176,
+              "asr": 502067200
+            }
+          }
+        },
+        {
+          "cold": false,
+          "order": [
+            "node",
+            "python"
+          ],
+          "node": {
+            "ms": 989,
+            "vadMs": 266,
+            "text": "Yesterday I go shopping. Pretty good. Yesterday I go shopping.",
+            "partials": [
+              "Yesterday I go shopping.",
+              "Yesterday I go shopping. Pretty good."
+            ],
+            "peakBytes": {
+              "vad": 155058176,
+              "asr": 502067200
+            }
+          },
+          "python": {
+            "ms": 821,
+            "vadMs": null,
+            "text": "Yesterday I go shopping. Pretty good. Yesterday I go shopping.",
+            "partials": [
+              "Yesterday I go shopping.",
+              "Yesterday I go shopping. Pretty good."
+            ],
+            "peakBytes": {
+              "asr": 424910848
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
